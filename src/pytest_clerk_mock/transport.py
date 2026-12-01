@@ -5,7 +5,7 @@ import inspect
 import json
 import re
 import textwrap
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from email.message import Message
 from email.parser import BytesParser
 from email.policy import HTTP
@@ -19,10 +19,12 @@ from clerk_backend_api import models, utils
 from clerk_backend_api.actortokens import ActorTokens
 from clerk_backend_api.basesdk import BaseSDK
 from clerk_backend_api.emailaddresses import EmailAddresses
+from clerk_backend_api.invitations import Invitations
 from clerk_backend_api.jwks_sdk import JwksSDK
 from clerk_backend_api.organizationmemberships_sdk import OrganizationMembershipsSDK
 from clerk_backend_api.organizations_sdk import OrganizationsSDK
 from clerk_backend_api.sessions import Sessions
+from clerk_backend_api.signintokens import SignInTokens
 from clerk_backend_api.types import BaseModel
 from clerk_backend_api.users import Users
 from clerk_backend_api.utils.metadata import FieldMetadata
@@ -49,6 +51,8 @@ SDK_SERVICES: Final[dict[str, type[BaseSDK]]] = {
     "actor_tokens": ActorTokens,
     "sessions": Sessions,
     "jwks": JwksSDK,
+    "sign_in_tokens": SignInTokens,
+    "invitations": Invitations,
 }
 ESCAPED_PATH_PARAMETER_PATTERN: Final[re.Pattern[str]] = re.compile(r"\\\{(\w+)\\\}")
 
@@ -133,19 +137,19 @@ def bind_sdk_arguments(
     return arguments
 
 
-def sdk_model_from_annotation(annotation: object) -> type[BaseModel]:
-    """Return the SDK model an annotation such as `Optional[Union[Model, ModelTypedDict]]` names."""
+def sdk_model_from_annotation(annotation: object) -> tuple[type[BaseModel], bool]:
+    """Return the SDK model a request annotation names, and whether the body is a list of them."""
 
-    if get_origin(annotation) in (Union, UnionType):
-        return next(
-            argument
-            for argument in get_args(annotation)
-            if isinstance(argument, type) and issubclass(argument, BaseModel)
-        )
+    candidates = get_args(annotation) if get_origin(annotation) in (Union, UnionType) else (annotation,)
 
-    assert isinstance(annotation, type) and issubclass(annotation, BaseModel)
+    for candidate in candidates:
+        if isinstance(candidate, type) and issubclass(candidate, BaseModel):
+            return candidate, False
 
-    return annotation
+        if get_origin(candidate) is Iterable:
+            return sdk_model_from_annotation(get_args(candidate)[0])[0], True
+
+    raise TypeError(f"No Clerk model in request annotation {annotation!r}")
 
 
 def build_clerk_route(service: str, sdk_class: type[BaseSDK], function: ast.FunctionDef) -> ClerkRoute | None:
@@ -160,10 +164,11 @@ def build_clerk_route(service: str, sdk_class: type[BaseSDK], function: ast.Func
     parameters = {argument.arg for argument in function.args.kwonlyargs}
     path = CLERK_API_PATH_PREFIX + ast.literal_eval(keywords["path"])
     takes_request = REQUEST_PARAMETER in parameters
+    request_is_list = False
 
     if takes_request:
         hints = get_type_hints(getattr(sdk_class, function.name))
-        request_model = sdk_model_from_annotation(hints[REQUEST_PARAMETER])
+        request_model, request_is_list = sdk_model_from_annotation(hints[REQUEST_PARAMETER])
         arguments: dict[str, tuple[str, ...]] = {}
     else:
         request_call = find_request_model_call(function)
@@ -178,6 +183,7 @@ def build_clerk_route(service: str, sdk_class: type[BaseSDK], function: ast.Func
         pattern=compile_clerk_path(path),
         request_model=request_model,
         takes_request=takes_request,
+        request_is_list=request_is_list,
         arguments=arguments,
     )
 
@@ -255,7 +261,9 @@ def read_request_body(request: httpx.Request) -> object:
     return json.loads(request.content)
 
 
-def parse_request_model(route: ClerkRoute, request: httpx.Request, match: re.Match[str]) -> BaseModel | None:
+def parse_request_model(
+    route: ClerkRoute, request: httpx.Request, match: re.Match[str]
+) -> BaseModel | list[BaseModel] | None:
     """Rebuild the request model the SDK serialized into the request's path, query and body."""
 
     if route.request_model is None:
@@ -264,6 +272,9 @@ def parse_request_model(route: ClerkRoute, request: httpx.Request, match: re.Mat
     body = read_request_body(request)
     model_fields = route.request_model.model_fields
     metadata = {name: find_field_metadata(field_info) for name, field_info in model_fields.items()}
+
+    if route.request_is_list:
+        return [route.request_model.model_validate(item) for item in body]
 
     if not any(item is not None and (item.path or item.query or item.request) for item in metadata.values()):
         return None if body is None else route.request_model.model_validate(body)

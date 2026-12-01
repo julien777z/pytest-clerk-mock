@@ -22,9 +22,10 @@ class ClerkRoute(BaseModel):
     pattern: re.Pattern[str]
     request_model: type[ClerkBaseModel] | None
     takes_request: bool
+    request_is_list: bool
     arguments: Mapping[str, tuple[str, ...]]
 
-    def bind(self, request_model: ClerkBaseModel | None) -> dict[str, object]:
+    def bind(self, request_model: ClerkBaseModel | list[ClerkBaseModel] | None) -> dict[str, object]:
         """Return the service method's keyword arguments for a parsed request model."""
 
         if self.takes_request:

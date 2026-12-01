@@ -19,12 +19,14 @@ from pytest_clerk_mock.models.organization import (
 from pytest_clerk_mock.models.transport import ClerkFault
 from pytest_clerk_mock.services.actor_tokens import MockActorTokensClient
 from pytest_clerk_mock.services.email_addresses import MockEmailAddressesClient
+from pytest_clerk_mock.services.invitations import MockInvitationsClient
 from pytest_clerk_mock.services.jwks import MockJwksClient
 from pytest_clerk_mock.services.organization_memberships import (
     MockOrganizationMembershipsClient,
 )
 from pytest_clerk_mock.services.organizations import MockOrganizationsClient
 from pytest_clerk_mock.services.sessions import MockSessionsClient
+from pytest_clerk_mock.services.sign_in_tokens import MockSignInTokensClient
 from pytest_clerk_mock.services.users import MockUsersClient
 from pytest_clerk_mock.tokens import (
     SESSION_TOKEN_LIFETIME,
@@ -59,6 +61,8 @@ class MockClerkClient:
         self._actor_tokens = MockActorTokensClient(self._users)
         self._sessions = MockSessionsClient(self._users)
         self._jwks = MockJwksClient()
+        self._sign_in_tokens = MockSignInTokensClient(self._users)
+        self._invitations = MockInvitationsClient()
         self._memberships: dict[str, list[MockOrganizationMembership]] = {}
         self.identity = AuthIdentity(
             user_id=default_user_id,
@@ -114,6 +118,18 @@ class MockClerkClient:
         return self._jwks
 
     @property
+    def sign_in_tokens(self) -> MockSignInTokensClient:
+        """Access the SignInTokens API."""
+
+        return self._sign_in_tokens
+
+    @property
+    def invitations(self) -> MockInvitationsClient:
+        """Access the Invitations API."""
+
+        return self._invitations
+
+    @property
     def jwt_public_key(self) -> str:
         """Return the PEM public key that verifies the mock's session tokens."""
 
@@ -127,6 +143,8 @@ class MockClerkClient:
         self._sessions.reset()
         self._organizations.reset()
         self._organization_memberships.reset()
+        self._sign_in_tokens.reset()
+        self._invitations.reset()
         self.identity = AuthIdentity()
         self._memberships.clear()
         self.requests.clear()

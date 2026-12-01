@@ -4,20 +4,24 @@ from typing import Any, Final, get_args, get_origin, get_type_hints
 from clerk_backend_api import models
 from clerk_backend_api.actortokens import ActorTokens
 from clerk_backend_api.emailaddresses import EmailAddresses
+from clerk_backend_api.invitations import Invitations
 from clerk_backend_api.jwks_sdk import JwksSDK
 from clerk_backend_api.organizationmemberships_sdk import OrganizationMembershipsSDK
 from clerk_backend_api.organizations_sdk import OrganizationsSDK
 from clerk_backend_api.sessions import Sessions
+from clerk_backend_api.signintokens import SignInTokens
 from clerk_backend_api.users import Users
 
 from pytest_clerk_mock.models.organization import MockOrganization, MockOrganizationMembership
 from pytest_clerk_mock.models.user import MockEmailAddress, MockUser
 from pytest_clerk_mock.services.actor_tokens import MockActorTokensClient
 from pytest_clerk_mock.services.email_addresses import MockEmailAddressesClient
+from pytest_clerk_mock.services.invitations import MockInvitationsClient
 from pytest_clerk_mock.services.jwks import MockJwksClient
 from pytest_clerk_mock.services.organization_memberships import MockOrganizationMembershipsClient
 from pytest_clerk_mock.services.organizations import MockOrganizationsClient
 from pytest_clerk_mock.services.sessions import MockSessionsClient
+from pytest_clerk_mock.services.sign_in_tokens import MockSignInTokensClient
 from pytest_clerk_mock.services.users import MockUsersClient
 
 SELF_PARAMETER_NAME: Final[str] = "self"
@@ -30,6 +34,8 @@ SERVICE_CONTRACTS: Final[tuple[tuple[type[object], type[object], frozenset[str]]
     (ActorTokens, MockActorTokensClient, frozenset({"reset"})),
     (Sessions, MockSessionsClient, frozenset({"reset"})),
     (JwksSDK, MockJwksClient, frozenset()),
+    (SignInTokens, MockSignInTokensClient, frozenset({"reset"})),
+    (Invitations, MockInvitationsClient, frozenset({"reset"})),
 )
 EXPECTED_CLIENT_PROPERTIES: Final[dict[str, type[object]]] = {
     "users": MockUsersClient,
@@ -39,6 +45,8 @@ EXPECTED_CLIENT_PROPERTIES: Final[dict[str, type[object]]] = {
     "actor_tokens": MockActorTokensClient,
     "sessions": MockSessionsClient,
     "jwks": MockJwksClient,
+    "sign_in_tokens": MockSignInTokensClient,
+    "invitations": MockInvitationsClient,
 }
 EXPECTED_CLIENT_METHODS: Final[frozenset[str]] = frozenset(
     {

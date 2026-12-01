@@ -12,6 +12,7 @@ from clerk_backend_api.types import UNSET, OptionalNullable
 
 from pytest_clerk_mock.services.users import MockUsersClient
 from pytest_clerk_mock.utils import (
+    SIGN_IN_TICKET_URL,
     build_http_response,
     create_clerk_error,
     generate_clerk_id,
@@ -20,7 +21,6 @@ from pytest_clerk_mock.utils import (
 
 RESOURCE_NOT_FOUND_ERROR_CODE: Final[str] = "resource_not_found"
 ACTOR_TOKEN_NOT_FOUND_RESPONSE_TEXT: Final[str] = "Actor token not found."
-SIGN_IN_TICKET_URL: Final[str] = "https://accounts.example.test/sign-in?__clerk_ticket={token}"
 
 
 def _create_actor_token_not_found_error(actor_token_id: str) -> ClerkErrors:

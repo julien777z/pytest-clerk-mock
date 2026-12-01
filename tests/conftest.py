@@ -2,7 +2,7 @@ from collections.abc import Callable
 
 import httpx
 import pytest
-from clerk_backend_api import models
+from clerk_backend_api import Clerk, models
 from clerk_backend_api.security import authenticate_request
 from clerk_backend_api.security.types import AuthenticateRequestOptions, RequestState
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -33,6 +33,8 @@ class ClerkSeed(BaseModel):
     session_id: str
     email_address_id: str
     actor_token_id: str
+    sign_in_token_id: str
+    invitation_id: str
 
     def arguments_for(self, route: ClerkRoute) -> dict[str, object]:
         """Return SDK keyword arguments that call a route against the seeded records."""
@@ -138,6 +140,12 @@ class ClerkSeed(BaseModel):
             ("sessions", "create_token"): session,
             ("sessions", "create_token_from_template"): {**session, "template_name": "template"},
             ("jwks", "get_jwks"): {},
+            ("sign_in_tokens", "create"): {"request": user},
+            ("sign_in_tokens", "revoke"): {"sign_in_token_id": self.sign_in_token_id},
+            ("invitations", "create"): {"request": {"email_address": "invited@example.test"}},
+            ("invitations", "bulk_create"): {"request": [{"email_address": "bulk@example.test"}]},
+            ("invitations", "list"): {"status": models.ListInvitationsQueryParamStatus.PENDING},
+            ("invitations", "revoke"): {"invitation_id": self.invitation_id},
         }
 
         return arguments[(route.service, route.operation)]
@@ -156,6 +164,8 @@ def clerk_seed(mock_clerk: MockClerkClient) -> ClerkSeed:
 
     session = mock_clerk.sessions.create(request={"user_id": user.id})
     actor_token = mock_clerk.actor_tokens.create(request={"user_id": user.id, "actor": {"sub": "user_actor"}})
+    sign_in_token = mock_clerk.sign_in_tokens.create(request={"user_id": user.id})
+    invitation = mock_clerk.invitations.create(request={"email_address": "pending@example.test"})
 
     return ClerkSeed(
         user_id=user.id,
@@ -163,6 +173,8 @@ def clerk_seed(mock_clerk: MockClerkClient) -> ClerkSeed:
         session_id=session.id,
         email_address_id=user.email_addresses[0].id,
         actor_token_id=actor_token.id,
+        sign_in_token_id=sign_in_token.id,
+        invitation_id=invitation.id,
     )
 
 
@@ -182,3 +194,10 @@ def authenticate(mock_clerk: MockClerkClient) -> Authenticate:
         return authenticate_request(request, options)
 
     return _authenticate
+
+
+@pytest.fixture
+def clerk(mock_clerk: MockClerkClient) -> Clerk:
+    """Provide a real Clerk SDK served by the mock's transport."""
+
+    return mock_clerk.sdk()
