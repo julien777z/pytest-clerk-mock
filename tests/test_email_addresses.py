@@ -86,6 +86,4 @@ class TestEmailAddresses:
         )
 
         assert response.status == "verified"
-        assert (
-            mock_clerk.email_addresses.get(email_address_id=address_id).verification["status"] == "verified"
-        )
+        assert mock_clerk.email_addresses.get(email_address_id=address_id).verification.status == "verified"

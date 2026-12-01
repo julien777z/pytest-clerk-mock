@@ -4,6 +4,16 @@ from typing import Self
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class MockVerification(BaseModel):
+    """Represents a Clerk one-time-code verification object."""
+
+    object: str = "verification_otp"
+    status: str = "verified"
+    strategy: str
+    attempts: int | None = None
+    expire_at: int | None = None
+
+
 class MockEmailAddress(BaseModel):
     """Represents a Clerk email address object."""
 
@@ -13,7 +23,7 @@ class MockEmailAddress(BaseModel):
     id: str
     email_address: str
     reserved: bool = False
-    verification: dict | None = None
+    verification: MockVerification | None = None
     linked_to: list[dict] = Field(default_factory=list)
     matches_sso_connection: bool | None = None
     created_at: int = Field(default_factory=lambda: int(datetime.now().timestamp() * 1000))
@@ -26,7 +36,10 @@ class MockEmailAddress(BaseModel):
         return cls(
             id=email_id,
             email_address=email,
-            verification={"status": "verified" if verified else "unverified", "strategy": "email_code"},
+            verification=MockVerification(
+                status="verified" if verified else "unverified",
+                strategy="email_code",
+            ),
             linked_to=[],
         )
 
@@ -38,7 +51,7 @@ class MockPhoneNumber(BaseModel):
 
     id: str
     phone_number: str
-    verification: dict | None = None
+    verification: MockVerification | None = None
     linked_to: list[dict] = Field(default_factory=list)
 
     @classmethod
@@ -48,7 +61,7 @@ class MockPhoneNumber(BaseModel):
         return cls(
             id=phone_id,
             phone_number=phone,
-            verification={"status": "verified", "strategy": "phone_code"},
+            verification=MockVerification(strategy="phone_code"),
             linked_to=[],
         )
 

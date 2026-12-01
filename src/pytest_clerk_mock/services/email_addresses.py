@@ -10,7 +10,7 @@ from clerk_backend_api.models import ClerkErrors
 from clerk_backend_api.models.replaceuseremailaddressop import IdentificationStatus
 from clerk_backend_api.types import UNSET, OptionalNullable
 
-from pytest_clerk_mock.models.user import MockEmailAddress, MockUser
+from pytest_clerk_mock.models.user import MockEmailAddress, MockUser, MockVerification
 from pytest_clerk_mock.services.users import MockUsersClient
 from pytest_clerk_mock.utils import (
     build_http_response,
@@ -195,10 +195,10 @@ class MockEmailAddressesClient:
             (
                 email.model_copy(
                     update={
-                        "verification": {
-                            "status": VERIFIED_STATUS if resolved_verified else "unverified",
-                            "strategy": "email_code",
-                        }
+                        "verification": MockVerification(
+                            status=VERIFIED_STATUS if resolved_verified else "unverified",
+                            strategy="email_code",
+                        )
                     }
                 )
                 if email.id == email_address_id and resolved_verified is not None
