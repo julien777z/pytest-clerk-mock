@@ -38,7 +38,7 @@ class MockClerkClient:
     ) -> None:
         self._users = MockUsersClient()
         self._organizations = MockOrganizationsClient()
-        self._organization_memberships = MockOrganizationMembershipsClient()
+        self._organization_memberships = MockOrganizationMembershipsClient(self._organizations)
         self._email_addresses = MockEmailAddressesClient(self._users)
         self._actor_tokens = MockActorTokensClient(self._users)
         self._sessions = MockSessionsClient(self._users)
