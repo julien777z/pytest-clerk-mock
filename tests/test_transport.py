@@ -1,3 +1,5 @@
+import time
+from datetime import timedelta
 from http import HTTPStatus
 
 import httpx
@@ -14,7 +16,8 @@ from tests.conftest import SEED_EMAIL, ClerkSeed
 USER_LIST_PATH = "/v1/users"
 USER_PATH = "/v1/users/{user_id}"
 FAULT_ERROR = models.ClerkError(code=ClerkErrorCode.MOCK_ERROR, message="Fault", long_message="Mocked fault.")
-RETRYING_CONFIG = RetryConfig("backoff", BackoffStrategy(1, 1, 1.0, 50), True)
+RETRY_WITHIN_TEN_SECONDS = RetryConfig("backoff", BackoffStrategy(500, 5000, 1.5, 10000), True)
+REAL_TIME_BUDGET = timedelta(seconds=1)
 
 
 class TestRoutes:
@@ -60,8 +63,8 @@ class TestRoutes:
     def test_unrouted_request_is_not_retried(self, mock_clerk: MockClerkClient) -> None:
         """Test that a request no route serves raises once, naming its method and path."""
 
-        with pytest.raises(UnroutedClerkRequestError, match="GET /v1/invitations"):
-            mock_clerk.sdk(retry_config=RETRYING_CONFIG).invitations.list()
+        with pytest.raises(UnroutedClerkRequestError, match="GET /v1/domains"):
+            mock_clerk.sdk(retry_config=RETRY_WITHIN_TEN_SECONDS).domains.list()
 
         assert len(mock_clerk.requests) == 1
 
@@ -100,22 +103,44 @@ class TestErrors:
     async def test_fail_once_is_retried_to_success(
         self, mock_clerk: MockClerkClient, clerk_seed: ClerkSeed
     ) -> None:
-        """Test that a single 5XX with headers is resent by the SDK's retry and then served."""
+        """Test that a single 5XX is resent after the wait its Retry-After header asks for."""
 
         mock_clerk.fail(
             "GET",
             USER_LIST_PATH,
             HTTPStatus.SERVICE_UNAVAILABLE,
             [FAULT_ERROR],
-            {"Retry-After": "0"},
+            {"Retry-After": "3"},
             times=1,
         )
 
-        users = await mock_clerk.sdk(retry_config=RETRYING_CONFIG).users.list_async()
+        users = await mock_clerk.sdk(retry_config=RETRY_WITHIN_TEN_SECONDS).users.list_async()
 
         assert [user.id for user in users] == [clerk_seed.user_id]
         assert len(mock_clerk.requests) == 2
         assert mock_clerk.faults == []
+        assert mock_clerk.retry_waits == [3.0]
+
+    @pytest.mark.parametrize("asynchronous", (False, True), ids=("sync", "async"))
+    async def test_persistent_failure_exhausts_retries_without_waiting(
+        self, mock_clerk: MockClerkClient, asynchronous: bool
+    ) -> None:
+        """Test that a 5XX on every attempt exhausts the retry window in virtual time and raises."""
+
+        users = mock_clerk.sdk(retry_config=RETRY_WITHIN_TEN_SECONDS).users
+        started = time.monotonic()
+
+        mock_clerk.fail("GET", USER_LIST_PATH, HTTPStatus.INTERNAL_SERVER_ERROR, [FAULT_ERROR])
+
+        with pytest.raises(models.SDKError):
+            if asynchronous:
+                await users.list_async()
+            else:
+                users.list()
+
+        assert timedelta(seconds=time.monotonic() - started) < REAL_TIME_BUDGET
+        assert sum(mock_clerk.retry_waits) > RETRY_WITHIN_TEN_SECONDS.backoff.max_elapsed_time / 1000
+        assert len(mock_clerk.requests) == len(mock_clerk.retry_waits) + 1
 
     def test_fail_connection_raises_transport_error(
         self, mock_clerk: MockClerkClient, clerk_seed: ClerkSeed

@@ -3,8 +3,9 @@ from collections.abc import Callable, Generator
 import pytest
 
 from pytest_clerk_mock.client import MockClerkClient
+from pytest_clerk_mock.clock import RetryClock
 
-MockClerkFixture = Callable[[], Generator[MockClerkClient, None, None]]
+MockClerkFixture = Callable[[pytest.MonkeyPatch], Generator[MockClerkClient, None, None]]
 
 
 def create_mock_clerk_fixture(
@@ -16,7 +17,7 @@ def create_mock_clerk_fixture(
     """Create a configured `mock_clerk` fixture."""
 
     @pytest.fixture(autouse=autouse)
-    def custom_mock_clerk() -> Generator[MockClerkClient, None, None]:
+    def custom_mock_clerk(monkeypatch: pytest.MonkeyPatch) -> Generator[MockClerkClient, None, None]:
         """Provide a mock Clerk client whose transport serves the Clerk Backend API."""
 
         client = MockClerkClient(
@@ -24,6 +25,10 @@ def create_mock_clerk_fixture(
             default_org_id=default_org_id,
             default_org_role=default_org_role,
         )
+        clock = RetryClock(client.retry_waits)
+
+        monkeypatch.setattr("clerk_backend_api.utils.retries.time", clock.time_module)
+        monkeypatch.setattr("clerk_backend_api.utils.retries.asyncio", clock.asyncio_module)
 
         yield client
 
