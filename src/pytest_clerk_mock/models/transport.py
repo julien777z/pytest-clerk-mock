@@ -1,0 +1,65 @@
+import re
+from collections.abc import Mapping
+from typing import Final
+
+import httpx
+from clerk_backend_api import models
+from clerk_backend_api.types import BaseModel as ClerkBaseModel
+from pydantic import BaseModel, ConfigDict
+
+REQUEST_PARAMETER: Final[str] = "request"
+
+
+class ClerkRoute(BaseModel):
+    """One Clerk Backend API operation and the mock service method that serves it."""
+
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    service: str
+    operation: str
+    method: str
+    path: str
+    pattern: re.Pattern[str]
+    request_model: type[ClerkBaseModel]
+    takes_request: bool
+    arguments: Mapping[str, tuple[str, ...]]
+
+    def bind(self, request_model: ClerkBaseModel | None) -> dict[str, object]:
+        """Return the service method's keyword arguments for a parsed request model."""
+
+        if self.takes_request:
+            return {} if request_model is None else {REQUEST_PARAMETER: request_model}
+
+        arguments: dict[str, object] = {}
+
+        for argument, attribute_path in self.arguments.items():
+            value: object = request_model
+
+            for attribute in attribute_path:
+                if not isinstance(value, ClerkBaseModel) or attribute not in value.model_fields_set:
+                    break
+
+                value = getattr(value, attribute)
+            else:
+                arguments[argument] = value
+
+        return arguments
+
+
+class ClerkFault(BaseModel):
+    """A failure served for requests matching one method and path."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    method: str
+    pattern: re.Pattern[str]
+    status: int | None = None
+    errors: list[models.ClerkError] = []
+    headers: dict[str, str] = {}
+    exception: type[httpx.TransportError] | None = None
+    remaining: int | None = None
+
+    def matches(self, request: httpx.Request) -> bool:
+        """Return whether this fault applies to a request."""
+
+        return request.method == self.method and self.pattern.fullmatch(request.url.path) is not None

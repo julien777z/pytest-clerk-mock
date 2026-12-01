@@ -42,9 +42,13 @@ EXPECTED_CLIENT_METHODS: Final[frozenset[str]] = frozenset(
         "as_clerk_user",
         "as_user",
         "authenticate_request",
+        "clear_faults",
         "configure_auth",
         "configure_auth_from_user",
+        "fail",
+        "fail_connection",
         "reset",
+        "sdk",
     }
 )
 EXPORTED_MODEL_CONTRACTS: Final[tuple[tuple[type[object], type[object], frozenset[str]], ...]] = (

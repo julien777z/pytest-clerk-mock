@@ -1,5 +1,11 @@
+from collections.abc import Sequence
 from contextlib import contextmanager
+from http import HTTPStatus
 from typing import Any, Generator
+
+import httpx
+from clerk_backend_api import Clerk, models
+from clerk_backend_api.utils import RetryConfig
 
 from pytest_clerk_mock.models.auth import MockAuthResult, MockClerkUser
 from pytest_clerk_mock.models.organization import (
@@ -7,6 +13,7 @@ from pytest_clerk_mock.models.organization import (
     MockOrganizationMembership,
     MockOrganizationMembershipsResponse,
 )
+from pytest_clerk_mock.models.transport import ClerkFault
 from pytest_clerk_mock.services.actor_tokens import MockActorTokensClient
 from pytest_clerk_mock.services.auth import MockAuthState
 from pytest_clerk_mock.services.email_addresses import MockEmailAddressesClient
@@ -16,6 +23,7 @@ from pytest_clerk_mock.services.organization_memberships import (
 from pytest_clerk_mock.services.organizations import MockOrganizationsClient
 from pytest_clerk_mock.services.sessions import MockSessionsClient
 from pytest_clerk_mock.services.users import MockUsersClient
+from pytest_clerk_mock.transport import ClerkMockTransport, compile_clerk_path
 from pytest_clerk_mock.utils import generate_clerk_id
 
 
@@ -36,6 +44,9 @@ class MockClerkClient:
         self._sessions = MockSessionsClient(self._users)
         self._auth_state = MockAuthState()
         self._memberships: dict[str, list[MockOrganizationMembership]] = {}
+        self.requests: list[httpx.Request] = []
+        self.faults: list[ClerkFault] = []
+        self.transport = ClerkMockTransport(self)
 
         if default_user_id is not None:
             self._auth_state.configure(default_user_id, default_org_id, default_org_role)
@@ -86,6 +97,62 @@ class MockClerkClient:
         self._organization_memberships.reset()
         self._auth_state.reset()
         self._memberships.clear()
+        self.requests.clear()
+        self.faults.clear()
+
+    def sdk(self, retry_config: RetryConfig | None = None) -> Clerk:
+        """Return a real Clerk SDK whose HTTP clients send every request to the transport."""
+
+        return Clerk(
+            client=httpx.Client(transport=self.transport),
+            async_client=httpx.AsyncClient(transport=self.transport),
+            retry_config=retry_config,
+        )
+
+    def fail(
+        self,
+        method: str,
+        path: str,
+        status: HTTPStatus,
+        errors: Sequence[models.ClerkError],
+        headers: dict[str, str] | None = None,
+        times: int | None = None,
+    ) -> None:
+        """Answer matching requests with a Clerk error body, until cleared or for `times` requests."""
+
+        self.faults.append(
+            ClerkFault(
+                method=method,
+                pattern=compile_clerk_path(path),
+                status=status,
+                errors=list(errors),
+                headers=headers or {},
+                remaining=times,
+            )
+        )
+
+    def fail_connection(
+        self,
+        method: str,
+        path: str,
+        exception: type[httpx.TransportError] = httpx.ConnectError,
+        times: int | None = None,
+    ) -> None:
+        """Raise an httpx transport error for matching requests, until cleared or for `times` requests."""
+
+        self.faults.append(
+            ClerkFault(
+                method=method,
+                pattern=compile_clerk_path(path),
+                exception=exception,
+                remaining=times,
+            )
+        )
+
+    def clear_faults(self) -> None:
+        """Serve every request from the mock services again."""
+
+        self.faults.clear()
 
     def authenticate_request(
         self,

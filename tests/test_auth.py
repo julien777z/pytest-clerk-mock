@@ -5,7 +5,6 @@ from pytest_clerk_mock import (
     MockAuthResult,
     MockClerkClient,
     MockClerkUser,
-    mock_clerk_backend,
 )
 from pytest_clerk_mock.models.errors import ClerkErrorCode
 
@@ -160,39 +159,24 @@ class TestOrganizationMemberships:
         assert memberships.total_count == 0
 
 
-class TestMockClerkBackendContextManager:
-    """Tests for mock_clerk_backend context manager."""
+class TestCreateMockClerkFixture:
+    """Tests for fixtures built by create_mock_clerk_fixture."""
 
-    def test_mock_clerk_backend_default(self) -> None:
-        """mock_clerk_backend works with defaults."""
+    def test_custom_defaults_configure_auth(self, custom_defaults_clerk: MockClerkClient) -> None:
+        """A fixture built with custom defaults authenticates as the configured user."""
 
-        with mock_clerk_backend() as client:
-            result = client.authenticate_request(request=None)
+        result = custom_defaults_clerk.authenticate_request(request=None)
 
-            assert result.is_signed_in is True
-            assert result.payload["sub"] == "user_test_owner"
+        assert result.payload["sub"] == "custom_user"
+        assert result.payload["org_id"] == "custom_org"
+        assert result.payload["org_role"] == "org:custom"
 
-    def test_mock_clerk_backend_custom_defaults(self) -> None:
-        """mock_clerk_backend accepts custom default configuration."""
+    def test_no_default_user_is_unauthenticated(self, unauthenticated_clerk: MockClerkClient) -> None:
+        """A fixture built without a default user starts unauthenticated."""
 
-        with mock_clerk_backend(
-            default_user_id="custom_user",
-            default_org_id="custom_org",
-            default_org_role="org:custom",
-        ) as client:
-            result = client.authenticate_request(request=None)
+        result = unauthenticated_clerk.authenticate_request(request=None)
 
-            assert result.payload["sub"] == "custom_user"
-            assert result.payload["org_id"] == "custom_org"
-            assert result.payload["org_role"] == "org:custom"
-
-    def test_mock_clerk_backend_unauthenticated_default(self) -> None:
-        """mock_clerk_backend can default to unauthenticated."""
-
-        with mock_clerk_backend(default_user_id=None) as client:
-            result = client.authenticate_request(request=None)
-
-            assert result.is_signed_in is False
+        assert result.is_signed_in is False
 
 
 class TestMockAuthResult:
