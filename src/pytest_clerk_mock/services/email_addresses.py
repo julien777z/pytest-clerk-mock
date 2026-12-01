@@ -179,6 +179,7 @@ class MockEmailAddressesClient:
         email_address_id: str,
         verified: OptionalNullable[bool] = UNSET,
         primary: OptionalNullable[bool] = UNSET,
+        notify_primary_email_address_changed: OptionalNullable[bool] = False,
         retries: OptionalNullable[utils.RetryConfig] = UNSET,
         server_url: str | None = None,
         timeout_ms: int | None = None,
@@ -186,7 +187,7 @@ class MockEmailAddressesClient:
     ) -> models.EmailAddress:
         """Change whether an email address is verified or primary."""
 
-        _ = retries, server_url, timeout_ms, http_headers
+        _ = notify_primary_email_address_changed, retries, server_url, timeout_ms, http_headers
 
         owner = self._owner_of(email_address_id)
         resolved_verified = resolve_optional_nullable(verified)
@@ -220,6 +221,7 @@ class MockEmailAddressesClient:
         user_id: str,
         email_address: str,
         identification_status: IdentificationStatus | None = IdentificationStatus.VERIFIED,
+        notify_primary_email_address_changed: OptionalNullable[bool] = False,
         retries: OptionalNullable[utils.RetryConfig] = UNSET,
         server_url: str | None = None,
         timeout_ms: int | None = None,
@@ -227,7 +229,7 @@ class MockEmailAddressesClient:
     ) -> models.EmailAddress:
         """Replace a user's primary email address with a new one."""
 
-        _ = retries, server_url, timeout_ms, http_headers
+        _ = notify_primary_email_address_changed, retries, server_url, timeout_ms, http_headers
 
         owner = self._users._get_user_or_error(user_id)
         previous = owner.primary_email_address_id
@@ -358,6 +360,7 @@ class MockEmailAddressesClient:
         email_address_id: str,
         verified: OptionalNullable[bool] = UNSET,
         primary: OptionalNullable[bool] = UNSET,
+        notify_primary_email_address_changed: OptionalNullable[bool] = False,
         retries: OptionalNullable[utils.RetryConfig] = UNSET,
         server_url: str | None = None,
         timeout_ms: int | None = None,
@@ -369,6 +372,7 @@ class MockEmailAddressesClient:
             email_address_id=email_address_id,
             verified=verified,
             primary=primary,
+            notify_primary_email_address_changed=notify_primary_email_address_changed,
             retries=retries,
             server_url=server_url,
             timeout_ms=timeout_ms,
@@ -381,6 +385,7 @@ class MockEmailAddressesClient:
         user_id: str,
         email_address: str,
         identification_status: IdentificationStatus | None = IdentificationStatus.VERIFIED,
+        notify_primary_email_address_changed: OptionalNullable[bool] = False,
         retries: OptionalNullable[utils.RetryConfig] = UNSET,
         server_url: str | None = None,
         timeout_ms: int | None = None,
@@ -392,6 +397,7 @@ class MockEmailAddressesClient:
             user_id=user_id,
             email_address=email_address,
             identification_status=identification_status,
+            notify_primary_email_address_changed=notify_primary_email_address_changed,
             retries=retries,
             server_url=server_url,
             timeout_ms=timeout_ms,
