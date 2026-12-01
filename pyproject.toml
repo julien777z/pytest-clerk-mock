@@ -39,6 +39,11 @@ ruff = "^0.16.9"
 testpaths = ["tests"]
 pythonpath = ["src"]
 asyncio_mode = "auto"
+filterwarnings = [
+    "error",
+    # clerk-backend-api reads its own deprecated last_active_at_since on every users.list.
+    "ignore::DeprecationWarning:clerk_backend_api.utils.queryparams",
+]
 markers = [
     "contract: contract parity tests",
 ]
