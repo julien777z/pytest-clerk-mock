@@ -3,6 +3,7 @@ from datetime import timedelta
 import httpx
 import jwt
 import pytest
+from clerk_backend_api import Clerk
 from clerk_backend_api.models import ClerkErrors, GetUserListRequest
 from clerk_backend_api.security import authenticate_request
 from clerk_backend_api.security.types import (
@@ -34,11 +35,11 @@ class TestSessionTokens:
         assert state.payload["org_role"] == "admin"
 
     def test_token_carries_actor_and_organization_slug(
-        self, mock_clerk: MockClerkClient, authenticate: Authenticate
+        self, mock_clerk: MockClerkClient, clerk: Clerk, authenticate: Authenticate
     ) -> None:
         """Test that an impersonated identity's token names the actor and the stored organization's slug."""
 
-        organization = mock_clerk.organizations.create(request={"name": "Acme", "slug": "acme"})
+        organization = clerk.organizations.create(request={"name": "Acme", "slug": "acme"})
 
         mock_clerk.configure_auth("user_custom", organization.id, "org:member", actor="user_actor")
 
@@ -260,37 +261,39 @@ class TestMockClerkUserEnum:
 class TestClerkErrorsOnDuplicateEmail:
     """Tests for ClerkErrors exception on duplicate email."""
 
-    def test_duplicate_email_raises_clerk_errors(self, mock_clerk: MockClerkClient) -> None:
+    def test_duplicate_email_raises_clerk_errors(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """Duplicate email raises ClerkErrors by default."""
 
-        mock_clerk.users.create(email_address=["test@example.com"])
+        clerk.users.create(email_address=["test@example.com"])
 
         with pytest.raises(ClerkErrors) as exc_info:
-            mock_clerk.users.create(email_address=["test@example.com"])
+            clerk.users.create(email_address=["test@example.com"])
 
         errors = exc_info.value.data.errors
         assert len(errors) == 1
         assert errors[0].code == ClerkErrorCode.EMAIL_EXISTS
 
-    async def test_duplicate_email_raises_clerk_errors_async(self, mock_clerk: MockClerkClient) -> None:
+    async def test_duplicate_email_raises_clerk_errors_async(
+        self, mock_clerk: MockClerkClient, clerk: Clerk
+    ) -> None:
         """Async create also raises ClerkErrors for duplicate email."""
 
-        await mock_clerk.users.create_async(email_address=["test@example.com"])
+        await clerk.users.create_async(email_address=["test@example.com"])
 
         with pytest.raises(ClerkErrors):
-            await mock_clerk.users.create_async(email_address=["test@example.com"])
+            await clerk.users.create_async(email_address=["test@example.com"])
 
 
 class TestListAsyncResponse:
     """Tests for list_async response."""
 
-    async def test_list_async_returns_list(self, mock_clerk: MockClerkClient) -> None:
+    async def test_list_async_returns_list(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """list_async returns a list of users."""
 
-        await mock_clerk.users.create_async(email_address=["user1@example.com"])
-        await mock_clerk.users.create_async(email_address=["user2@example.com"])
+        await clerk.users.create_async(email_address=["user1@example.com"])
+        await clerk.users.create_async(email_address=["user2@example.com"])
 
-        response = await mock_clerk.users.list_async()
+        response = await clerk.users.list_async()
 
         assert isinstance(response, list)
         assert len(response) == 2
@@ -299,22 +302,22 @@ class TestListAsyncResponse:
             "user2@example.com",
         ]
 
-    async def test_list_async_filter_by_email(self, mock_clerk: MockClerkClient) -> None:
+    async def test_list_async_filter_by_email(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """list_async with email filter returns filtered list."""
 
-        await mock_clerk.users.create_async(email_address=["target@example.com"])
-        await mock_clerk.users.create_async(email_address=["other@example.com"])
+        await clerk.users.create_async(email_address=["target@example.com"])
+        await clerk.users.create_async(email_address=["other@example.com"])
 
         request = GetUserListRequest(email_address=["target@example.com"])
-        response = await mock_clerk.users.list_async(request=request)
+        response = await clerk.users.list_async(request=request)
 
         assert len(response) == 1
         assert response[0].email_addresses[0].email_address == "target@example.com"
 
-    async def test_list_async_empty_response(self, mock_clerk: MockClerkClient) -> None:
+    async def test_list_async_empty_response(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """list_async returns empty list for no results."""
 
-        response = await mock_clerk.users.list_async()
+        response = await clerk.users.list_async()
 
         assert response == []
 
@@ -330,13 +333,13 @@ class TestClientReset:
 
         assert mock_clerk.identity == AuthIdentity()
 
-    def test_reset_clears_users(self, mock_clerk: MockClerkClient) -> None:
+    def test_reset_clears_users(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """reset() clears all users."""
 
-        mock_clerk.users.create(email_address=["test@example.com"])
+        clerk.users.create(email_address=["test@example.com"])
         mock_clerk.reset()
 
-        users = mock_clerk.users.list()
+        users = clerk.users.list()
 
         assert len(users) == 0
 
