@@ -49,10 +49,14 @@ class MockPhoneNumber(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
+    object: str = "phone_number"
     id: str
     phone_number: str
+    reserved: bool = False
     verification: MockVerification | None = None
     linked_to: list[dict] = Field(default_factory=list)
+    created_at: int = Field(default_factory=lambda: int(datetime.now().timestamp() * 1000))
+    updated_at: int = Field(default_factory=lambda: int(datetime.now().timestamp() * 1000))
 
     @classmethod
     def create(cls, phone: str, phone_id: str) -> Self:
