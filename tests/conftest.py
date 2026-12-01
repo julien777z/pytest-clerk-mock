@@ -1,12 +1,21 @@
+from collections.abc import Callable
+
+import httpx
 import pytest
 from clerk_backend_api import models
+from clerk_backend_api.security import authenticate_request
+from clerk_backend_api.security.types import AuthenticateRequestOptions, RequestState
+from cryptography.hazmat.primitives.asymmetric import rsa
 from pydantic import BaseModel
 
-from pytest_clerk_mock import MockClerkClient, create_mock_clerk_fixture
+from pytest_clerk_mock import SESSION_TOKEN_AUTHORIZED_PARTY, MockClerkClient, create_mock_clerk_fixture
 from pytest_clerk_mock.models.transport import ClerkRoute
 
 SEED_EMAIL = "seed@example.test"
 SEED_PASSWORD = "seed-password-1"
+FOREIGN_SIGNING_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+Authenticate = Callable[[], RequestState]
 
 custom_defaults_clerk = create_mock_clerk_fixture(
     default_user_id="custom_user",
@@ -128,6 +137,7 @@ class ClerkSeed(BaseModel):
             ("sessions", "revoke"): session,
             ("sessions", "create_token"): session,
             ("sessions", "create_token_from_template"): {**session, "template_name": "template"},
+            ("jwks", "get_jwks"): {},
         }
 
         return arguments[(route.service, route.operation)]
@@ -154,3 +164,21 @@ def clerk_seed(mock_clerk: MockClerkClient) -> ClerkSeed:
         email_address_id=user.email_addresses[0].id,
         actor_token_id=actor_token.id,
     )
+
+
+@pytest.fixture
+def authenticate(mock_clerk: MockClerkClient) -> Authenticate:
+    """Return a check that runs Clerk's verifier on a request signed by the mock's auth."""
+
+    def _authenticate() -> RequestState:
+        """Verify a request carrying the active identity's session token."""
+
+        request = next(mock_clerk.auth.auth_flow(httpx.Request("GET", SESSION_TOKEN_AUTHORIZED_PARTY)))
+        options = AuthenticateRequestOptions(
+            jwt_key=mock_clerk.jwt_public_key,
+            authorized_parties=[SESSION_TOKEN_AUTHORIZED_PARTY],
+        )
+
+        return authenticate_request(request, options)
+
+    return _authenticate

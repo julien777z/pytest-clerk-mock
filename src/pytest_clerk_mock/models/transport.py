@@ -20,7 +20,7 @@ class ClerkRoute(BaseModel):
     method: str
     path: str
     pattern: re.Pattern[str]
-    request_model: type[ClerkBaseModel]
+    request_model: type[ClerkBaseModel] | None
     takes_request: bool
     arguments: Mapping[str, tuple[str, ...]]
 

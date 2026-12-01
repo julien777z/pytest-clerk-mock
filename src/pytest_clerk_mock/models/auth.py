@@ -1,7 +1,9 @@
 from enum import Enum
-from typing import Any
+from typing import Final
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+DEFAULT_ORG_ROLE: Final[str] = "org:admin"
 
 
 class MockClerkUser(Enum):
@@ -13,46 +15,40 @@ class MockClerkUser(Enum):
     UNAUTHENTICATED = None
 
 
-class MockAuthResult(BaseModel):
-    """Mock result from Clerk authenticate_request."""
+class AuthIdentity(BaseModel):
+    """The identity a mock Clerk signs session tokens for."""
 
-    is_signed_in: bool = False
-    payload: dict[str, Any] = Field(default_factory=dict)
+    model_config = ConfigDict(frozen=True)
 
-    @property
-    def is_authenticated(self) -> bool:
-        """Alias for is_signed_in."""
-
-        return self.is_signed_in
-
-    @classmethod
-    def signed_in(
-        cls,
-        user_id: str,
-        org_id: str | None = None,
-        org_role: str = "org:admin",
-    ) -> "MockAuthResult":
-        """Create a signed-in auth result."""
-
-        return cls(
-            is_signed_in=True,
-            payload={
-                "sub": user_id,
-                "org_id": org_id,
-                "org_role": org_role,
-            },
-        )
-
-    @classmethod
-    def signed_out(cls) -> "MockAuthResult":
-        """Create a signed-out auth result."""
-
-        return cls(is_signed_in=False, payload={})
+    user_id: str | None = None
+    org_id: str | None = None
+    org_role: str = DEFAULT_ORG_ROLE
+    actor: str | None = None
 
 
-class AuthSnapshot(BaseModel):
-    """Snapshot of authentication state for restoration."""
+class SessionTokenOrganization(BaseModel):
+    """The `o` claim of a Clerk v2 session token."""
 
-    user_id: str | None
-    org_id: str | None
-    org_role: str
+    id: str
+    rol: str
+    slg: str | None = None
+
+
+class SessionTokenActor(BaseModel):
+    """The `act` claim naming the user who impersonates the subject."""
+
+    sub: str
+
+
+class SessionTokenClaims(BaseModel):
+    """Claims of a Clerk v2 session token."""
+
+    sub: str
+    sid: str
+    v: int = Field(default=2, frozen=True)
+    o: SessionTokenOrganization | None = None
+    act: SessionTokenActor | None = None
+    azp: str
+    iat: int
+    nbf: int
+    exp: int

@@ -19,6 +19,7 @@ from clerk_backend_api import models, utils
 from clerk_backend_api.actortokens import ActorTokens
 from clerk_backend_api.basesdk import BaseSDK
 from clerk_backend_api.emailaddresses import EmailAddresses
+from clerk_backend_api.jwks_sdk import JwksSDK
 from clerk_backend_api.organizationmemberships_sdk import OrganizationMembershipsSDK
 from clerk_backend_api.organizations_sdk import OrganizationsSDK
 from clerk_backend_api.sessions import Sessions
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
     from pytest_clerk_mock.client import MockClerkClient
 
 CLERK_API_PATH_PREFIX: Final[str] = "/v1"
+CLERK_API_HOST_PATTERN: Final[re.Pattern[str]] = re.compile(r"https://api\.clerk\.com/.*")
 JSON_MEDIA_TYPE: Final[str] = "application/json"
 MULTIPART_MEDIA_TYPE: Final[str] = "multipart/form-data"
 ASYNC_METHOD_SUFFIX: Final[str] = "_async"
@@ -46,6 +48,7 @@ SDK_SERVICES: Final[dict[str, type[BaseSDK]]] = {
     "email_addresses": EmailAddresses,
     "actor_tokens": ActorTokens,
     "sessions": Sessions,
+    "jwks": JwksSDK,
 }
 ESCAPED_PATH_PARAMETER_PATTERN: Final[re.Pattern[str]] = re.compile(r"\\\{(\w+)\\\}")
 
@@ -89,15 +92,18 @@ def is_sdk_model_call(node: ast.expr) -> bool:
     )
 
 
-def find_request_model_call(function: ast.FunctionDef) -> ast.Call:
+def find_request_model_call(function: ast.FunctionDef) -> ast.Call | None:
     """Return the `request = models.X(...)` call that assembles the request from keyword arguments."""
 
     return next(
-        node.value
-        for node in ast.walk(function)
-        if isinstance(node, ast.Assign)
-        and getattr(node.targets[0], "id", None) == REQUEST_PARAMETER
-        and is_sdk_model_call(node.value)
+        (
+            node.value
+            for node in ast.walk(function)
+            if isinstance(node, ast.Assign)
+            and getattr(node.targets[0], "id", None) == REQUEST_PARAMETER
+            and is_sdk_model_call(node.value)
+        ),
+        None,
     )
 
 
@@ -161,8 +167,8 @@ def build_clerk_route(service: str, sdk_class: type[BaseSDK], function: ast.Func
         arguments: dict[str, tuple[str, ...]] = {}
     else:
         request_call = find_request_model_call(function)
-        request_model = getattr(models, request_call.func.attr)
-        arguments = bind_sdk_arguments(request_call, parameters)
+        request_model = None if request_call is None else getattr(models, request_call.func.attr)
+        arguments = {} if request_call is None else bind_sdk_arguments(request_call, parameters)
 
     return ClerkRoute(
         service=service,
@@ -251,6 +257,9 @@ def read_request_body(request: httpx.Request) -> object:
 
 def parse_request_model(route: ClerkRoute, request: httpx.Request, match: re.Match[str]) -> BaseModel | None:
     """Rebuild the request model the SDK serialized into the request's path, query and body."""
+
+    if route.request_model is None:
+        return None
 
     body = read_request_body(request)
     model_fields = route.request_model.model_fields

@@ -4,6 +4,7 @@ from typing import Any, Final, get_args, get_origin, get_type_hints
 from clerk_backend_api import models
 from clerk_backend_api.actortokens import ActorTokens
 from clerk_backend_api.emailaddresses import EmailAddresses
+from clerk_backend_api.jwks_sdk import JwksSDK
 from clerk_backend_api.organizationmemberships_sdk import OrganizationMembershipsSDK
 from clerk_backend_api.organizations_sdk import OrganizationsSDK
 from clerk_backend_api.sessions import Sessions
@@ -13,6 +14,7 @@ from pytest_clerk_mock.models.organization import MockOrganization, MockOrganiza
 from pytest_clerk_mock.models.user import MockEmailAddress, MockUser
 from pytest_clerk_mock.services.actor_tokens import MockActorTokensClient
 from pytest_clerk_mock.services.email_addresses import MockEmailAddressesClient
+from pytest_clerk_mock.services.jwks import MockJwksClient
 from pytest_clerk_mock.services.organization_memberships import MockOrganizationMembershipsClient
 from pytest_clerk_mock.services.organizations import MockOrganizationsClient
 from pytest_clerk_mock.services.sessions import MockSessionsClient
@@ -27,6 +29,7 @@ SERVICE_CONTRACTS: Final[tuple[tuple[type[object], type[object], frozenset[str]]
     (EmailAddresses, MockEmailAddressesClient, frozenset()),
     (ActorTokens, MockActorTokensClient, frozenset({"reset"})),
     (Sessions, MockSessionsClient, frozenset({"reset"})),
+    (JwksSDK, MockJwksClient, frozenset()),
 )
 EXPECTED_CLIENT_PROPERTIES: Final[dict[str, type[object]]] = {
     "users": MockUsersClient,
@@ -35,20 +38,22 @@ EXPECTED_CLIENT_PROPERTIES: Final[dict[str, type[object]]] = {
     "email_addresses": MockEmailAddressesClient,
     "actor_tokens": MockActorTokensClient,
     "sessions": MockSessionsClient,
+    "jwks": MockJwksClient,
 }
 EXPECTED_CLIENT_METHODS: Final[frozenset[str]] = frozenset(
     {
         "add_organization_membership",
         "as_clerk_user",
         "as_user",
-        "authenticate_request",
         "clear_faults",
         "configure_auth",
         "configure_auth_from_user",
         "fail",
         "fail_connection",
         "reset",
+        "route",
         "sdk",
+        "session_token",
     }
 )
 EXPORTED_MODEL_CONTRACTS: Final[tuple[tuple[type[object], type[object], frozenset[str]], ...]] = (

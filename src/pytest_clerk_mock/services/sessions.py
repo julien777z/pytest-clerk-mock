@@ -10,18 +10,25 @@ from clerk_backend_api._hooks.types import HookContext
 from clerk_backend_api.models import ClerkErrors
 from clerk_backend_api.types import UNSET, OptionalNullable
 
+from pytest_clerk_mock.models.auth import DEFAULT_ORG_ROLE
 from pytest_clerk_mock.services.users import MockUsersClient
+from pytest_clerk_mock.tokens import (
+    SESSION_TOKEN_LIFETIME,
+    build_session_token_claims,
+    session_signing_key,
+    sign_session_token,
+)
 from pytest_clerk_mock.utils import (
     build_http_response,
     create_clerk_error,
     generate_clerk_id,
     get_request_value,
+    resolve_optional_nullable,
 )
 
 RESOURCE_NOT_FOUND_ERROR_CODE: Final[str] = "resource_not_found"
 SESSION_NOT_FOUND_RESPONSE_TEXT: Final[str] = "Session not found."
 SESSION_LIFETIME: Final[timedelta] = timedelta(days=7)
-JWT_TEMPLATE: Final[str] = "jwt_{session_id}_{token}"
 
 
 def _create_session_not_found_error(session_id: str) -> ClerkErrors:
@@ -61,12 +68,22 @@ class MockSessionsClient:
 
         return self._sessions[session_id]
 
-    def _issue_jwt(self, session_id: str) -> str:
-        """Issue an opaque token string for an active session."""
+    def _issue_jwt(self, session_id: str, expires_in_seconds: OptionalNullable[int] = UNSET) -> str:
+        """Issue a signed session token for a stored session."""
 
         session = self._session_or_error(session_id)
+        lifetime = resolve_optional_nullable(expires_in_seconds)
+        claims = build_session_token_claims(
+            user_id=session.user_id,
+            session_id=session.id,
+            org_id=None,
+            org_role=DEFAULT_ORG_ROLE,
+            org_slug=None,
+            actor=None,
+            expires_in=SESSION_TOKEN_LIFETIME if lifetime is None else timedelta(seconds=lifetime),
+        )
 
-        return JWT_TEMPLATE.format(session_id=session.id, token=generate_clerk_id())
+        return sign_session_token(claims, session_signing_key())
 
     def create(
         self,
@@ -183,10 +200,10 @@ class MockSessionsClient:
     ) -> models.CreateSessionTokenResponseBody:
         """Issue a session token."""
 
-        _ = expires_in_seconds, retries, server_url, timeout_ms, http_headers
+        _ = retries, server_url, timeout_ms, http_headers
 
         return models.CreateSessionTokenResponseBody.model_validate(
-            {"object": "token", "jwt": self._issue_jwt(session_id)}
+            {"object": "token", "jwt": self._issue_jwt(session_id, expires_in_seconds)}
         )
 
     def create_token_from_template(
@@ -202,10 +219,10 @@ class MockSessionsClient:
     ) -> models.CreateSessionTokenFromTemplateResponseBody:
         """Issue a session token shaped by a JWT template."""
 
-        _ = template_name, expires_in_seconds, retries, server_url, timeout_ms, http_headers
+        _ = template_name, retries, server_url, timeout_ms, http_headers
 
         return models.CreateSessionTokenFromTemplateResponseBody.model_validate(
-            {"object": "token", "jwt": self._issue_jwt(session_id)}
+            {"object": "token", "jwt": self._issue_jwt(session_id, expires_in_seconds)}
         )
 
     def refresh(

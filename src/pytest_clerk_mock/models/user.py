@@ -119,12 +119,6 @@ class MockUser(BaseModel):
     scim: dict | None = None
 
 
-class MockClerkUserResponse(BaseModel):
-    """Simple mock Clerk user returned from create_async."""
-
-    id: str
-
-
 class MockListResponse(BaseModel):
     """Response wrapper for list operations, matching Clerk SDK structure."""
 

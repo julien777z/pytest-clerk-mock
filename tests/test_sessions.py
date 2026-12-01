@@ -1,3 +1,4 @@
+import jwt
 import pytest
 from clerk_backend_api.models import ClerkErrors, CreateSessionRequestBody, QueryParamStatus, Status
 
@@ -20,8 +21,19 @@ class TestSessions:
 
         assert session.status is Status.ACTIVE
         assert session.user_id == user.id
-        assert token.jwt is not None and session.id in token.jwt
-        assert templated.jwt is not None and templated.jwt != token.jwt
+        assert jwt.decode(token.jwt, mock_clerk.jwt_public_key, algorithms=["RS256"])["sid"] == session.id
+        assert jwt.decode(templated.jwt, mock_clerk.jwt_public_key, algorithms=["RS256"])["sub"] == user.id
+
+    def test_token_lifetime_follows_the_request(self, mock_clerk: MockClerkClient) -> None:
+        """Test that a token asked to expire in a given time carries that expiry."""
+
+        user = mock_clerk.users.create(email_address=["session@example.test"])
+        session = mock_clerk.sessions.create(request={"user_id": user.id})
+
+        token = mock_clerk.sessions.create_token(session_id=session.id, expires_in_seconds=600)
+        claims = jwt.decode(token.jwt, mock_clerk.jwt_public_key, algorithms=["RS256"])
+
+        assert claims["exp"] - claims["iat"] == 600
 
     def test_list_filters_by_user_and_status(self, mock_clerk: MockClerkClient) -> None:
         """Test that listing returns only the sessions matching every filter given."""
@@ -66,4 +78,4 @@ class TestSessions:
             request_origin="https://app.example.test",
         )
 
-        assert session.id in refreshed.jwt
+        assert jwt.decode(refreshed.jwt, mock_clerk.jwt_public_key, algorithms=["RS256"])["sid"] == session.id
