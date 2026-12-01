@@ -26,6 +26,7 @@ from pytest_clerk_mock.services.users import MockUsersClient
 
 SELF_PARAMETER_NAME: Final[str] = "self"
 RETURN_KEY: Final[str] = "return"
+LOW_LEVEL_SDK_METHODS: Final[frozenset[str]] = frozenset({"do_request"})
 SERVICE_CONTRACTS: Final[tuple[tuple[type[object], type[object], frozenset[str]], ...]] = (
     (Users, MockUsersClient, frozenset({"reset", "set_organization_memberships"})),
     (OrganizationsSDK, MockOrganizationsClient, frozenset({"add", "reset"})),

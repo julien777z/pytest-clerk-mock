@@ -1,10 +1,12 @@
 import pytest
 
 from pytest_clerk_mock.client import MockClerkClient
+from pytest_clerk_mock.transport import ASYNC_METHOD_SUFFIX, CLERK_ROUTES
 from tests.contract_parity.utils import (
     EXPECTED_CLIENT_METHODS,
     EXPECTED_CLIENT_PROPERTIES,
     EXPORTED_MODEL_CONTRACTS,
+    LOW_LEVEL_SDK_METHODS,
     SERVICE_CONTRACTS,
     assert_model_fields_cover_real_model,
     assert_signature_matches,
@@ -123,3 +125,24 @@ class TestMockClerkClientContract:
         client_method_names = set(discover_public_methods(MockClerkClient))
 
         assert client_method_names == set(EXPECTED_CLIENT_METHODS)
+
+
+class TestRouteContracts:
+    """Assert that every mocked SDK operation is served over HTTP."""
+
+    @pytest.mark.parametrize(("service", "mock_owner"), EXPECTED_CLIENT_PROPERTIES.items())
+    def test_every_mocked_operation_has_a_route(self, service: str, mock_owner: type[object]) -> None:
+        """Test that each SDK operation the mock implements has a route dispatching to it."""
+
+        real_owner = next(real for real, mock, _ in SERVICE_CONTRACTS if mock is mock_owner)
+        operations = {
+            name
+            for name in discover_public_methods(real_owner)
+            if not name.endswith(ASYNC_METHOD_SUFFIX) and name not in LOW_LEVEL_SDK_METHODS
+        }
+        routed = {route.operation for route in CLERK_ROUTES if route.service == service}
+
+        assert operations == routed, (
+            f"{real_owner.__name__} operations without a route: {sorted(operations - routed)!r}; "
+            f"routes without an operation: {sorted(routed - operations)!r}"
+        )
