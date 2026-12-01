@@ -10,11 +10,12 @@ from clerk_backend_api.types import UNSET, OptionalNullable
 
 from pytest_clerk_mock.models.errors import ClerkErrorCode
 from pytest_clerk_mock.models.organization import (
-    MockOrganization,
     MockOrganizationMembership,
     MockOrganizationMembershipsResponse,
+    MockPublicUserData,
 )
 from pytest_clerk_mock.services.organizations import MockOrganizationsClient
+from pytest_clerk_mock.services.users import MockUsersClient
 from pytest_clerk_mock.utils import build_http_response, create_clerk_error, generate_clerk_id
 
 DEFAULT_LIST_LIMIT = 10
@@ -35,8 +36,9 @@ def _create_membership_not_found_error(organization_id: str, user_id: str) -> Cl
 class MockOrganizationMembershipsClient:
     """Mock implementation of Clerk's OrganizationMemberships API."""
 
-    def __init__(self, organizations: MockOrganizationsClient) -> None:
+    def __init__(self, organizations: MockOrganizationsClient, users: MockUsersClient) -> None:
         self._organizations = organizations
+        self._users = users
         self._memberships: dict[str, MockOrganizationMembership] = {}
 
     def reset(self) -> None:
@@ -68,10 +70,10 @@ class MockOrganizationMembershipsClient:
         key = self._make_key(organization_id, user_id)
         membership = MockOrganizationMembership(
             id=generate_clerk_id("orgmem"),
-            organization=self._organizations._organizations.get(organization_id)
-            or MockOrganization(id=organization_id),
+            organization=self._organizations._get_organization_or_error(organization_id),
             organization_id=organization_id,
             user_id=user_id,
+            public_user_data=MockPublicUserData.from_mock_user(user_id, self._users._users.get(user_id)),
             role=role,
             public_metadata={} if public_metadata is UNSET else public_metadata,
             private_metadata={} if private_metadata is UNSET else private_metadata,
