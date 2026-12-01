@@ -1,0 +1,147 @@
+from http import HTTPStatus
+
+import httpx
+import pytest
+from clerk_backend_api import models
+from clerk_backend_api.utils import BackoffStrategy, RetryConfig
+
+from pytest_clerk_mock import MockClerkClient, UnroutedClerkRequestError
+from pytest_clerk_mock.models.errors import ClerkErrorCode
+from pytest_clerk_mock.models.transport import ClerkRoute
+from pytest_clerk_mock.transport import ASYNC_METHOD_SUFFIX, CLERK_ROUTES
+from tests.conftest import SEED_EMAIL, ClerkSeed
+
+USER_LIST_PATH = "/v1/users"
+USER_PATH = "/v1/users/{user_id}"
+FAULT_ERROR = models.ClerkError(code=ClerkErrorCode.MOCK_ERROR, message="Fault", long_message="Mocked fault.")
+RETRYING_CONFIG = RetryConfig("backoff", BackoffStrategy(1, 1, 1.0, 50), True)
+
+
+class TestRoutes:
+    """Test that every mocked Clerk operation round-trips through the real SDK."""
+
+    @pytest.mark.parametrize("route", CLERK_ROUTES, ids=lambda route: f"{route.service}.{route.operation}")
+    def test_sync_route_round_trips(
+        self, mock_clerk: MockClerkClient, clerk_seed: ClerkSeed, route: ClerkRoute
+    ) -> None:
+        """Test that the SDK's synchronous call is served and its response parses."""
+
+        operation = getattr(getattr(mock_clerk.sdk(), route.service), route.operation)
+
+        operation(**clerk_seed.arguments_for(route))
+
+        assert mock_clerk.requests[-1].method == route.method
+        assert route.pattern.fullmatch(mock_clerk.requests[-1].url.path) is not None
+
+    @pytest.mark.parametrize("route", CLERK_ROUTES, ids=lambda route: f"{route.service}.{route.operation}")
+    async def test_async_route_round_trips(
+        self, mock_clerk: MockClerkClient, clerk_seed: ClerkSeed, route: ClerkRoute
+    ) -> None:
+        """Test that the SDK's asynchronous call is served and its response parses."""
+
+        operation = getattr(getattr(mock_clerk.sdk(), route.service), route.operation + ASYNC_METHOD_SUFFIX)
+
+        await operation(**clerk_seed.arguments_for(route))
+
+        assert mock_clerk.requests[-1].method == route.method
+        assert route.pattern.fullmatch(mock_clerk.requests[-1].url.path) is not None
+
+    def test_state_reads_back_through_sdk(self, mock_clerk: MockClerkClient, clerk_seed: ClerkSeed) -> None:
+        """Test that a write through the SDK is what a later SDK read returns."""
+
+        sdk = mock_clerk.sdk()
+
+        sdk.users.update(user_id=clerk_seed.user_id, first_name="Updated")
+        users = sdk.users.list(request={"email_address": [SEED_EMAIL]})
+
+        assert [user.id for user in users] == [clerk_seed.user_id]
+        assert users[0].first_name == "Updated"
+
+    def test_unrouted_request_is_not_retried(self, mock_clerk: MockClerkClient) -> None:
+        """Test that a request no route serves raises once, naming its method and path."""
+
+        with pytest.raises(UnroutedClerkRequestError, match="GET /v1/invitations"):
+            mock_clerk.sdk(retry_config=RETRYING_CONFIG).invitations.list()
+
+        assert len(mock_clerk.requests) == 1
+
+
+class TestErrors:
+    """Test that failures reach the SDK as Clerk's HTTP responses."""
+
+    def test_service_error_raises_sdk_error(self, mock_clerk: MockClerkClient) -> None:
+        """Test that a not-found user becomes the SDK's own Clerk error."""
+
+        with pytest.raises(models.ClerkErrors) as error:
+            mock_clerk.sdk().users.update(user_id="user_missing", first_name="Missing")
+
+        assert error.value.raw_response.status_code == HTTPStatus.NOT_FOUND
+        assert error.value.data.errors[0].code == ClerkErrorCode.RESOURCE_NOT_FOUND
+
+    def test_fail_serves_error_until_cleared(
+        self, mock_clerk: MockClerkClient, clerk_seed: ClerkSeed
+    ) -> None:
+        """Test that a fault without a count answers every matching request until cleared."""
+
+        sdk = mock_clerk.sdk()
+
+        mock_clerk.fail("GET", USER_PATH, HTTPStatus.BAD_REQUEST, [FAULT_ERROR])
+
+        for _ in range(2):
+            with pytest.raises(models.ClerkErrors) as error:
+                sdk.users.get(user_id=clerk_seed.user_id)
+
+            assert error.value.data.errors == [FAULT_ERROR]
+
+        mock_clerk.clear_faults()
+
+        assert sdk.users.get(user_id=clerk_seed.user_id).id == clerk_seed.user_id
+
+    async def test_fail_once_is_retried_to_success(
+        self, mock_clerk: MockClerkClient, clerk_seed: ClerkSeed
+    ) -> None:
+        """Test that a single 5XX with headers is resent by the SDK's retry and then served."""
+
+        mock_clerk.fail(
+            "GET",
+            USER_LIST_PATH,
+            HTTPStatus.SERVICE_UNAVAILABLE,
+            [FAULT_ERROR],
+            {"Retry-After": "0"},
+            times=1,
+        )
+
+        users = await mock_clerk.sdk(retry_config=RETRYING_CONFIG).users.list_async()
+
+        assert [user.id for user in users] == [clerk_seed.user_id]
+        assert len(mock_clerk.requests) == 2
+        assert mock_clerk.faults == []
+
+    def test_fail_connection_raises_transport_error(
+        self, mock_clerk: MockClerkClient, clerk_seed: ClerkSeed
+    ) -> None:
+        """Test that a connection fault raises the httpx error the SDK lets through."""
+
+        mock_clerk.fail_connection("GET", USER_PATH, times=1)
+
+        with pytest.raises(httpx.ConnectError):
+            mock_clerk.sdk().users.get(user_id=clerk_seed.user_id)
+
+        assert mock_clerk.sdk().users.get(user_id=clerk_seed.user_id).id == clerk_seed.user_id
+
+
+class TestRequests:
+    """Test that the mock records what the SDK sent."""
+
+    def test_requests_hold_the_built_request(
+        self, mock_clerk: MockClerkClient, clerk_seed: ClerkSeed
+    ) -> None:
+        """Test that a recorded request carries the method, path and body the SDK built."""
+
+        mock_clerk.sdk().users.update(user_id=clerk_seed.user_id, last_name="Recorded")
+
+        request = mock_clerk.requests[-1]
+
+        assert request.method == "PATCH"
+        assert request.url.path == USER_PATH.format(user_id=clerk_seed.user_id)
+        assert b'"last_name":"Recorded"' in request.content
