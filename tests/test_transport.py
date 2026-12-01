@@ -4,8 +4,9 @@ from http import HTTPStatus
 
 import httpx
 import pytest
-from clerk_backend_api import models
+from clerk_backend_api import Clerk, models
 from clerk_backend_api.utils import BackoffStrategy, RetryConfig
+from pytest_httpx import HTTPXMock
 
 from pytest_clerk_mock import MockClerkClient, UnroutedClerkRequestError
 from pytest_clerk_mock.models.errors import ClerkErrorCode
@@ -59,6 +60,18 @@ class TestRoutes:
 
         assert [user.id for user in users] == [clerk_seed.user_id]
         assert users[0].first_name == "Updated"
+
+    async def test_route_serves_default_clients(
+        self, mock_clerk: MockClerkClient, clerk_seed: ClerkSeed, httpx_mock: HTTPXMock
+    ) -> None:
+        """Test that a Clerk built with its own httpx clients is served through pytest-httpx."""
+
+        mock_clerk.route(httpx_mock)
+
+        sdk = Clerk(bearer_auth="sk_test_mock")
+
+        assert sdk.users.get(user_id=clerk_seed.user_id).id == clerk_seed.user_id
+        assert (await sdk.users.get_async(user_id=clerk_seed.user_id)).id == clerk_seed.user_id
 
     def test_unrouted_request_is_not_retried(self, mock_clerk: MockClerkClient) -> None:
         """Test that a request no route serves raises once, naming its method and path."""
