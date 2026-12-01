@@ -9,8 +9,14 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "clerk-backend-api>=7.0.0",
+    "cryptography>=45.0.0",
+    "httpx>=0.28.0",
     "pydantic>=2.0.0",
+    "pyjwt>=2.10.0",
 ]
+
+[project.optional-dependencies]
+httpx-mock = ["pytest-httpx>=0.36.0"]
 
 [project.urls]
 Repository = "https://github.com/julien777z/pytest-clerk-mock"
@@ -26,6 +32,7 @@ black = ">=26.5.1,<27"
 pytest = "^9.0.0"
 pytest-asyncio = "^1.4.0"
 pytest-cov = "^7.0.0"
+pytest-httpx = "^0.36.0"
 ruff = "^0.16.9"
 
 [tool.pytest.ini_options]
