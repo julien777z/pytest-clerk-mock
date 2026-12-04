@@ -259,7 +259,6 @@ class MockUsersClient:
             backup_codes,
             skip_legal_checks,
             skip_user_requirement,
-            created_at,
         )
 
         email_addresses = list(email_address or [])
@@ -278,6 +277,8 @@ class MockUsersClient:
         phone_objects = [MockPhoneNumber.create(phone, generate_clerk_id("idn")) for phone in phone_numbers]
         resolved_delete_self_enabled = resolve_optional_nullable(delete_self_enabled)
         resolved_create_organization_enabled = resolve_optional_nullable(create_organization_enabled)
+        resolved_created_at = resolve_rfc3339_epoch_ms(created_at, field="created_at")
+        stored_at = clerk_milliseconds(datetime.now())
 
         user = MockUser(
             id=user_id,
@@ -306,6 +307,8 @@ class MockUsersClient:
             bypass_client_trust=resolve_optional_nullable(bypass_client_trust) or False,
             banned=resolve_optional_nullable(banned) or False,
             locked=resolve_optional_nullable(locked) or False,
+            created_at=stored_at if resolved_created_at is None else resolved_created_at,
+            updated_at=stored_at,
         )
 
         self._users[user_id] = user
@@ -604,7 +607,6 @@ class MockUsersClient:
             totp_secret,
             backup_codes,
             skip_legal_checks,
-            created_at,
             bypass_client_trust,
         )
 
@@ -633,6 +635,7 @@ class MockUsersClient:
             "create_organization_enabled": resolve_optional_nullable(create_organization_enabled),
             "create_organizations_limit": resolve_optional_nullable(create_organizations_limit),
             "legal_accepted_at": resolve_rfc3339_epoch_ms(legal_accepted_at, field="legal_accepted_at"),
+            "created_at": resolve_rfc3339_epoch_ms(created_at, field="created_at"),
             "bypass_client_trust": resolve_optional_nullable(bypass_client_trust),
         }
         update_data = {key: value for key, value in update_data.items() if value is not None}

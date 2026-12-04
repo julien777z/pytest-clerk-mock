@@ -1,3 +1,4 @@
+from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 
 import pytest
@@ -20,6 +21,7 @@ from clerk_backend_api.types import UNSET, OptionalNullable
 from pytest_clerk_mock.client import MockClerkClient
 from pytest_clerk_mock.models.errors import ClerkErrorCode
 
+SIGNED_UP_DAYS_AGO = timedelta(days=3)
 INVALID_LEGAL_ACCEPTED_AT_VALUES = (
     "2012-10-20",
     "2012-10-20T07:15:20",
@@ -206,6 +208,22 @@ class TestUserCreate:
         assert clerk.users.count().total_count == 0
         assert clerk.users.create(email_address=["test@example.com"]).id.startswith("user_")
 
+    def test_imported_user_keeps_its_sign_up_time(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """A user created with a past created_at holds it and is listed among users created before now."""
+
+        signed_up_at = datetime.now(UTC) - SIGNED_UP_DAYS_AGO
+        signed_up_ms = int(signed_up_at.timestamp() * 1000)
+
+        imported = clerk.users.create(
+            email_address=["imported@example.test"], created_at=signed_up_at.isoformat()
+        )
+
+        clerk.users.create(email_address=["recent@example.test"])
+        listed = clerk.users.list(request=GetUserListRequest(created_at_before=signed_up_ms + 1))
+
+        assert imported.created_at == signed_up_ms
+        assert [user.id for user in listed] == [imported.id]
+
     def test_create_user_with_timezone(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """A user's IANA timezone is stored and read back."""
 
@@ -244,6 +262,13 @@ class TestUserAdd:
         assert user.primary_email_address_id == user.email_addresses[0].id
         assert user.email_addresses[0].verification.status == VerificationAdminVerificationStatus.VERIFIED
         assert user.legal_accepted_at == 1350717320902
+
+    def test_added_user_keeps_its_created_at(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """A user seeded with created_at reads back created at that time through the SDK."""
+
+        mock_clerk.users.add("user_chosen", created_at="2012-10-20T07:15:20.902Z")
+
+        assert clerk.users.get(user_id="user_chosen").created_at == 1350717320902
 
     def test_add_existing_id_raises(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """Adding a user under an ID already taken refuses the seeding call."""
@@ -531,6 +556,15 @@ class TestUserUpdate:
         user = clerk.users.create(email_address=["zone@example.test"], timezone="Europe/Paris")
 
         assert clerk.users.update(user_id=user.id, timezone=timezone).timezone == expected
+
+    def test_update_replaces_created_at(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """Update stores a new RFC3339 created_at as epoch milliseconds."""
+
+        user = clerk.users.create(email_address=["test@example.com"])
+
+        updated = clerk.users.update(user_id=user.id, created_at="2012-10-20T07:15:20.902Z")
+
+        assert updated.created_at == 1350717320902
 
     def test_reset_client_trust_needs_password_sign_out(
         self, mock_clerk: MockClerkClient, clerk: Clerk
