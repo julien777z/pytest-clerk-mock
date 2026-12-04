@@ -110,8 +110,6 @@ class MockInvitationsClient:
     ) -> List[models.Invitation]:
         """List invitations matching a status and an email address search."""
 
-        _ = paginated
-
         email_addresses = None if email_address is None else {address.lower() for address in email_address}
         sort_field = (order_by or "-created_at").removeprefix(DESCENDING_PREFIX).removeprefix("+")
         matching = sorted(

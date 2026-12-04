@@ -189,8 +189,6 @@ class MockSessionsClient:
     ) -> List[models.Session]:
         """List sessions matching the given filters, newest first."""
 
-        _ = paginated
-
         matching = sorted(
             (
                 session
@@ -337,7 +335,5 @@ class MockSessionsClient:
         request_originating_ip: OptionalNullable[str] = UNSET,
     ) -> models.SessionRefresh:
         """Issue a fresh token for a session."""
-
-        _ = expired_token, refresh_token, request_origin, request_headers, format_, request_originating_ip
 
         return models.Token.model_validate({"object": "token", "jwt": self.issue_token(session_id)})
