@@ -72,7 +72,7 @@ The transport serves every operation of these SDK services under `https://api.cl
 | `organizations` | `mock_clerk.organizations` |
 | `organization_memberships` | `mock_clerk.organization_memberships` |
 | `email_addresses` | stored on the users that hold them |
-| `actor_tokens` | `mock_clerk.actor_tokens` |
+| `actor_tokens` | `mock_clerk.actor_tokens.issued` |
 | `sessions` | `mock_clerk.sessions` |
 | `sign_in_tokens` | `mock_clerk.sign_in_tokens.issued` |
 | `invitations` | `mock_clerk.invitations.issued` |

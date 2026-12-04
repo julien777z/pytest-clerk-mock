@@ -21,6 +21,12 @@ class MockActorTokensClient:
         self._users = users
         self._tokens: dict[str, models.ActorToken] = {}
 
+    @property
+    def issued(self) -> list[models.ActorToken]:
+        """Every actor token issued, oldest first."""
+
+        return list(self._tokens.values())
+
     def reset(self) -> None:
         """Clear every issued actor token."""
 

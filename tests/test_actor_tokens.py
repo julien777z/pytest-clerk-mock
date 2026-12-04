@@ -31,6 +31,7 @@ class TestActorTokens:
         assert issued.user_id == subject.id
         assert issued.token is not None
         assert issued.url is not None and issued.token in issued.url
+        assert [token.token for token in mock_clerk.actor_tokens.issued] == [issued.token]
 
     async def test_revoked_token_reports_revoked(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """Test that revoking a token marks it revoked."""
