@@ -103,7 +103,7 @@ class MockUsersClient:
         self._biometric_credentials: dict[str, dict[str, models.BiometricCredential]] = {}
         self._organizations = organizations
         self.organization_memberships = MockOrganizationMembershipsClient(organizations, self)
-        self.sessions = MockSessionsClient(self, self.organization_memberships)
+        self.sessions = MockSessionsClient(self, organizations, self.organization_memberships)
 
     def reset(self) -> None:
         """Clear all stored users and email mappings."""
@@ -470,7 +470,7 @@ class MockUsersClient:
             organization_id_set = set(organization_id)
             member_ids = {
                 membership.user_id
-                for membership in self._organizations.memberships.values()
+                for membership in self._organizations.list_memberships()
                 if membership.organization_id in organization_id_set
             }
 
@@ -662,7 +662,7 @@ class MockUsersClient:
             self._emails.pop(email.email_address.lower(), None)
 
         self._biometric_credentials.pop(user_id, None)
-        self.organization_memberships.remove_user(user_id)
+        self._organizations.remove_memberships(user_id=user_id)
         self.sessions.end_user_sessions(user_id, models.Status.REMOVED)
 
         return models.DeletedObject(object="user", deleted=True, id=user.id)
@@ -790,8 +790,7 @@ class MockUsersClient:
 
         memberships = [
             self.organization_memberships.present(membership)
-            for membership in self._organizations.memberships.values()
-            if membership.user_id == user_id
+            for membership in self._organizations.list_memberships(user_id=user_id)
         ]
 
         return self.organization_memberships.page(memberships, limit, offset)
@@ -941,7 +940,7 @@ class MockUsersClient:
 
         memberships = [
             self.organization_memberships.present(membership)
-            for membership in self._organizations.memberships.values()
+            for membership in self._organizations.list_memberships()
         ]
 
         return self.organization_memberships.page(memberships, limit, offset)

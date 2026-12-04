@@ -144,7 +144,6 @@ class MockClerkClient:
         self._actor_tokens.reset()
         self._sessions.reset()
         self._organizations.reset()
-        self._organization_memberships.reset()
         self._sign_in_tokens.reset()
         self._invitations.reset()
         self.identity = AuthIdentity()

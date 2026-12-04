@@ -11,6 +11,7 @@ from clerk_backend_api.types import UNSET, OptionalNullable
 from pytest_clerk_mock.models.auth import SessionTokenOrganization
 from pytest_clerk_mock.models.errors import ClerkErrorCode
 from pytest_clerk_mock.services.organization_memberships import MockOrganizationMembershipsClient
+from pytest_clerk_mock.services.organizations import MockOrganizationsClient
 from pytest_clerk_mock.tokens import (
     SESSION_TOKEN_LIFETIME,
     build_session_token_claims,
@@ -45,9 +46,13 @@ class MockSessionsClient:
     """Mock implementation of Clerk's Sessions API."""
 
     def __init__(
-        self, users: MockUsersClient, organization_memberships: MockOrganizationMembershipsClient
+        self,
+        users: MockUsersClient,
+        organizations: MockOrganizationsClient,
+        organization_memberships: MockOrganizationMembershipsClient,
     ) -> None:
         self._users = users
+        self._organizations = organizations
         self._organization_memberships = organization_memberships
         self._sessions: dict[str, models.Session] = {}
         self._reverifications: dict[str, models.Reverification] = {}
@@ -99,15 +104,17 @@ class MockSessionsClient:
             )
 
         organization_id = session.last_active_organization_id
+        membership = None
         organization = None
 
         if organization_id is not None:
-            membership = self._organization_memberships.get(
-                organization_id=organization_id, user_id=session.user_id
-            )
+            membership = self._organizations.find_membership(organization_id, session.user_id)
 
+        if membership is not None:
             organization = SessionTokenOrganization(
-                id=organization_id, rol=membership.role, slg=membership.organization.slug
+                id=membership.organization_id,
+                rol=membership.role,
+                slg=self._organizations.get_or_error(membership.organization_id).slug,
             )
 
         lifetime = resolve_optional_nullable(expires_in_seconds)

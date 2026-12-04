@@ -51,7 +51,18 @@ SERVICE_CONTRACTS: Final[tuple[tuple[type[object], type[object], frozenset[str]]
     (
         OrganizationsSDK,
         MockOrganizationsClient,
-        frozenset({"add", "find", "get_or_error", "reassign_roles", "reset"}),
+        frozenset(
+            {
+                "add",
+                "find",
+                "find_membership",
+                "get_or_error",
+                "list_memberships",
+                "remove_memberships",
+                "reset",
+                "store_membership",
+            }
+        ),
     ),
     (
         OrganizationMembershipsSDK,
@@ -64,8 +75,6 @@ SERVICE_CONTRACTS: Final[tuple[tuple[type[object], type[object], frozenset[str]]
                 "page",
                 "present",
                 "public_user_data_value",
-                "remove_user",
-                "reset",
             }
         ),
     ),

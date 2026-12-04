@@ -555,46 +555,6 @@ class TestOrganizationMembershipsList:
         assert memberships.data == []
 
 
-class TestOrganizationMembershipsReset:
-    """Tests for resetting organization memberships."""
-
-    def test_reset_clears_memberships(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
-        """Reset removes all memberships."""
-
-        mock_clerk.organizations.add("org_1")
-
-        for member_id in ("user_1", "user_2"):
-            mock_clerk.users.add(member_id)
-
-        mock_clerk.organizations.add("org_2")
-
-        clerk.organization_memberships.create(
-            organization_id="org_1",
-            user_id="user_1",
-            role="org:member",
-        )
-
-        clerk.organization_memberships.create(
-            organization_id="org_2",
-            user_id="user_2",
-            role="org:admin",
-        )
-
-        mock_clerk.organization_memberships.reset()
-
-        with pytest.raises(ClerkErrors):
-            clerk.organization_memberships.delete(
-                organization_id="org_1",
-                user_id="user_1",
-            )
-
-        with pytest.raises(ClerkErrors):
-            clerk.organization_memberships.delete(
-                organization_id="org_2",
-                user_id="user_2",
-            )
-
-
 class TestFixtureIsolation:
     """Tests that fixture resets between tests."""
 

@@ -167,6 +167,34 @@ class TestSessions:
 
         assert claims["o"] == {"id": organization.id, "rol": "member", "slg": "acme"}
 
+    @pytest.mark.parametrize("removal", ("organization", "membership"))
+    def test_token_drops_an_organization_the_user_left(
+        self, mock_clerk: MockClerkClient, clerk: Clerk, removal: str
+    ) -> None:
+        """Test that a session whose organization or membership is gone issues a token without it."""
+
+        user = clerk.users.create(email_address=["session@example.test"])
+        organization = clerk.organizations.create(request=CreateOrganizationRequestBody(name="Acme"))
+
+        clerk.organization_memberships.create(
+            organization_id=organization.id, user_id=user.id, role="org:member"
+        )
+
+        session = clerk.sessions.create(
+            request=CreateSessionRequestBody(user_id=user.id, active_organization_id=organization.id)
+        )
+
+        if removal == "organization":
+            clerk.organizations.delete(organization_id=organization.id)
+        else:
+            clerk.organization_memberships.delete(organization_id=organization.id, user_id=user.id)
+
+        token = clerk.sessions.create_token(session_id=session.id)
+        claims = jwt.decode(token.jwt, mock_clerk.jwt_public_key, algorithms=[SESSION_TOKEN_ALGORITHM])
+
+        assert claims["sid"] == session.id
+        assert "o" not in claims
+
     def test_session_outside_a_membership_is_refused(self, clerk: Clerk) -> None:
         """Test that a session cannot start in an organization the user does not belong to."""
 

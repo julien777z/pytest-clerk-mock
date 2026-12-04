@@ -225,12 +225,17 @@ class TestOrganizationUpdate:
             reassignment_mappings={"org:member": "org:viewer"},
         )
 
-        memberships = clerk.organization_memberships.list(organization_id=organization.id)
+        memberships = {
+            item.public_user_data.user_id: item
+            for item in clerk.organization_memberships.list(organization_id=organization.id).data
+        }
 
-        assert {item.public_user_data.user_id: item.role for item in memberships.data} == {
+        assert {user_id: item.role for user_id, item in memberships.items()} == {
             member.id: "org:viewer",
             admin.id: "org:admin",
         }
+
+        assert memberships[member.id].updated_at > memberships[admin.id].updated_at
 
 
 class TestOrganizationDelete:
@@ -273,6 +278,20 @@ class TestOrganizationReset:
 
         with pytest.raises(ClerkErrors):
             clerk.organizations.get(organization_id="org_2")
+
+    def test_reset_clears_memberships(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """Test that reset removes the memberships of every organization."""
+
+        mock_clerk.organizations.add("org_1")
+        mock_clerk.users.add("user_1")
+
+        clerk.organization_memberships.create(organization_id="org_1", user_id="user_1", role="org:member")
+
+        mock_clerk.organizations.reset()
+        mock_clerk.organizations.add("org_1")
+
+        assert clerk.users.get_organization_memberships(user_id="user_1").total_count == 0
+        assert clerk.organization_memberships.list(organization_id="org_1").total_count == 0
 
 
 class TestOrganizationListIterableFilters:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Final, Iterable, Mapping
 
 from clerk_backend_api import models
@@ -15,6 +16,7 @@ from pytest_clerk_mock.utils import (
     build_commerce_credit_balance_response,
     build_commerce_credit_ledger_response,
     build_commerce_subscription,
+    clerk_milliseconds,
     create_clerk_not_found_error,
     generate_clerk_id,
     get_request_value,
@@ -71,13 +73,41 @@ class MockOrganizationsClient:
 
     def __init__(self) -> None:
         self._organizations: dict[str, MockOrganization] = {}
-        self.memberships: dict[str, MockOrganizationMembership] = {}
+        self.stored_memberships: dict[tuple[str, str], MockOrganizationMembership] = {}
 
     def reset(self) -> None:
         """Clear all stored organizations and their memberships."""
 
         self._organizations.clear()
-        self.memberships.clear()
+        self.remove_memberships()
+
+    def find_membership(self, organization_id: str, user_id: str) -> MockOrganizationMembership | None:
+        """Return the stored membership of a user in an organization."""
+
+        return self.stored_memberships.get((organization_id, user_id))
+
+    def list_memberships(
+        self, organization_id: str | None = None, user_id: str | None = None
+    ) -> list[MockOrganizationMembership]:
+        """Return the stored memberships matching an organization and a user, oldest first."""
+
+        return [
+            membership
+            for membership in self.stored_memberships.values()
+            if (organization_id is None or membership.organization_id == organization_id)
+            and (user_id is None or membership.user_id == user_id)
+        ]
+
+    def store_membership(self, membership: MockOrganizationMembership) -> None:
+        """Store a membership, replacing the one the same user holds in the same organization."""
+
+        self.stored_memberships[(membership.organization_id, membership.user_id)] = membership
+
+    def remove_memberships(self, organization_id: str | None = None, user_id: str | None = None) -> None:
+        """Remove the stored memberships matching an organization and a user."""
+
+        for membership in self.list_memberships(organization_id, user_id):
+            del self.stored_memberships[(membership.organization_id, membership.user_id)]
 
     def get_or_error(self, organization_id: str) -> MockOrganization:
         """Return a stored organization or raise the Clerk not-found error."""
@@ -283,16 +313,18 @@ class MockOrganizationsClient:
         self._organizations[organization_id] = updated_organization
 
         if resolved_role_set_key not in (None, organization.role_set_key):
-            self.reassign_roles(organization_id, resolve_optional_nullable(reassignment_mappings) or {})
+            mappings = resolve_optional_nullable(reassignment_mappings) or {}
+            reassigned_at = clerk_milliseconds(datetime.now())
+
+            for membership in self.list_memberships(organization_id):
+                if membership.role in mappings:
+                    self.store_membership(
+                        membership.model_copy(
+                            update={"role": mappings[membership.role], "updated_at": reassigned_at}
+                        )
+                    )
 
         return updated_organization
-
-    def reassign_roles(self, organization_id: str, mappings: Mapping[str, str]) -> None:
-        """Move an organization's members to the roles a role-set change maps theirs to."""
-
-        for key, membership in list(self.memberships.items()):
-            if membership.organization_id == organization_id and membership.role in mappings:
-                self.memberships[key] = membership.model_copy(update={"role": mappings[membership.role]})
 
     def delete(
         self,
@@ -306,13 +338,7 @@ class MockOrganizationsClient:
         )
 
         self._organizations.pop(organization_id)
-
-        for key in [
-            key
-            for key, membership in self.memberships.items()
-            if membership.organization_id == organization_id
-        ]:
-            del self.memberships[key]
+        self.remove_memberships(organization_id=organization_id)
 
         return models.DeletedObject(
             object="organization",
