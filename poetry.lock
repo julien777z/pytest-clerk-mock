@@ -991,4 +991,4 @@ httpx-mock = ["pytest-httpx"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11"
-content-hash = "32cd71489cab99f56add09d8b5f016f7c00f66fc47aec44a30018f73fdc88c30"
+content-hash = "4e384fa6a713b900d043aa32cdd9f72ce810fc61bc459a5df1d0cfbd46edb1f8"
