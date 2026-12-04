@@ -12,7 +12,8 @@ from pytest_clerk_mock import MockClerkClient, UnroutedClerkRequestError
 from pytest_clerk_mock.models.errors import ClerkErrorCode
 from pytest_clerk_mock.models.transport import ClerkRoute
 from pytest_clerk_mock.transport import ASYNC_METHOD_SUFFIX, CLERK_ROUTES
-from tests.conftest import SEED_EMAIL, ClerkSeed
+from tests.fixtures.seed import SEED_EMAIL, ClerkSeed
+from tests.test_cases import route_arguments
 
 USER_LIST_PATH = "/v1/users"
 USER_PATH = "/v1/users/{user_id}"
@@ -32,7 +33,7 @@ class TestRoutes:
 
         operation = getattr(getattr(mock_clerk.sdk(), route.service), route.operation)
 
-        operation(**clerk_seed.arguments_for(route))
+        operation(**route_arguments(clerk_seed, route))
 
         assert mock_clerk.requests[-1].method == route.method
         assert route.pattern.fullmatch(mock_clerk.requests[-1].url.path) is not None
@@ -45,7 +46,7 @@ class TestRoutes:
 
         operation = getattr(getattr(mock_clerk.sdk(), route.service), route.operation + ASYNC_METHOD_SUFFIX)
 
-        await operation(**clerk_seed.arguments_for(route))
+        await operation(**route_arguments(clerk_seed, route))
 
         assert mock_clerk.requests[-1].method == route.method
         assert route.pattern.fullmatch(mock_clerk.requests[-1].url.path) is not None

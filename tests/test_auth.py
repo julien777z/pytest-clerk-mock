@@ -18,7 +18,7 @@ from pytest_clerk_mock import SESSION_TOKEN_AUTHORIZED_PARTY, AuthIdentity, Mock
 from pytest_clerk_mock.models.auth import SessionTokenClaims
 from pytest_clerk_mock.models.errors import ClerkErrorCode
 from pytest_clerk_mock.tokens import SESSION_TOKEN_LIFETIME, session_signing_key, sign_session_token
-from tests.conftest import FOREIGN_SIGNING_KEY, Authenticate
+from tests.fixtures.auth import FOREIGN_SIGNING_KEY, Authenticate
 
 
 class TestSessionTokens:
