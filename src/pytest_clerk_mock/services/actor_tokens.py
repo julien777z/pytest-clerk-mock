@@ -44,7 +44,9 @@ class MockActorTokensClient:
         _ = retries, server_url, timeout_ms, http_headers
 
         user_id = get_request_value(request, "user_id")
+
         self._users.get_user_or_error(user_id)
+
         token = generate_clerk_id("act_tkn")
         issued_at = clerk_milliseconds(datetime.now())
         actor_token = models.ActorToken.model_validate(

@@ -113,7 +113,9 @@ class MockSessionsClient:
         _ = retries, server_url, timeout_ms, http_headers
 
         user_id = get_request_value(request, "user_id")
+
         self._users.get_user_or_error(user_id)
+
         started_at = datetime.now()
         session = models.Session.model_validate(
             {

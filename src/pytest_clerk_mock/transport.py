@@ -5,7 +5,7 @@ import inspect
 import json
 import re
 import textwrap
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Iterable
 from email.message import Message
 from email.parser import BytesParser
 from email.policy import HTTP
@@ -31,7 +31,13 @@ from clerk_backend_api.utils.metadata import FieldMetadata
 from pydantic.fields import FieldInfo
 from pydantic_core import to_json
 
-from pytest_clerk_mock.models.transport import REQUEST_PARAMETER, ClerkFault, ClerkRoute
+from pytest_clerk_mock.models.transport import (
+    REQUEST_PARAMETER,
+    ClerkConnectionFault,
+    ClerkFault,
+    ClerkRoute,
+    ResolvedOperation,
+)
 
 if TYPE_CHECKING:
     from pytest_clerk_mock.client import MockClerkClient
@@ -338,15 +344,13 @@ class ClerkMockTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
         """Serve one synchronous SDK request."""
 
         request.read()
-        resolved = self.resolve(request, "")
+        resolved = self.resolve(request)
 
         if isinstance(resolved, httpx.Response):
             return resolved
 
-        operation, arguments = resolved
-
         try:
-            result = operation(**arguments)
+            result = getattr(resolved.service, resolved.operation)(**resolved.arguments)
         except models.ClerkErrors as error:
             return build_errors_response(error.raw_response.status_code, error.data)
 
@@ -356,26 +360,21 @@ class ClerkMockTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
         """Serve one asynchronous SDK request through the service's `_async` method."""
 
         await request.aread()
-        resolved = self.resolve(request, ASYNC_METHOD_SUFFIX)
+        resolved = self.resolve(request)
 
         if isinstance(resolved, httpx.Response):
             return resolved
 
-        operation, arguments = resolved
-
         try:
-            result = await operation(**arguments)
+            operation = getattr(resolved.service, resolved.operation + ASYNC_METHOD_SUFFIX)
+            result = await operation(**resolved.arguments)
         except models.ClerkErrors as error:
             return build_errors_response(error.raw_response.status_code, error.data)
 
         return build_result_response(result)
 
-    def resolve(
-        self,
-        request: httpx.Request,
-        operation_suffix: str,
-    ) -> httpx.Response | tuple[Callable[..., Awaitable[object]], dict[str, object]]:
-        """Record a request, then return a fault's response or the service method and arguments serving it."""
+    def resolve(self, request: httpx.Request) -> httpx.Response | ResolvedOperation:
+        """Return the fault response or the service operation that answers a recorded request."""
 
         self.client.requests.append(request)
 
@@ -390,10 +389,11 @@ class ClerkMockTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
             if route.method != request.method or match is None:
                 continue
 
-            service = getattr(self.client, route.service)
-            arguments = route.bind(parse_request_model(route, request, match))
-
-            return getattr(service, route.operation + operation_suffix), arguments
+            return ResolvedOperation(
+                service=getattr(self.client, route.service),
+                operation=route.operation,
+                arguments=route.bind(parse_request_model(route, request, match)),
+            )
 
         raise UnroutedClerkRequestError(request.method, request.url.path)
 
@@ -406,7 +406,7 @@ class ClerkMockTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
             if fault.remaining == 0:
                 self.client.faults.remove(fault)
 
-        if fault.exception is not None:
+        if isinstance(fault, ClerkConnectionFault):
             raise fault.exception(
                 f"Mocked Clerk fault for {request.method} {request.url.path}", request=request
             )

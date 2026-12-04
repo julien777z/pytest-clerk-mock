@@ -18,7 +18,7 @@ def create_mock_clerk_fixture(
 
     @pytest.fixture(autouse=autouse)
     def custom_mock_clerk(monkeypatch: pytest.MonkeyPatch) -> Generator[MockClerkClient, None, None]:
-        """Provide a mock Clerk client whose transport serves the Clerk Backend API."""
+        """Provide a mock Clerk client."""
 
         client = MockClerkClient(
             default_user_id=default_user_id,

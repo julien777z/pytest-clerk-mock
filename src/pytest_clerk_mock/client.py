@@ -13,7 +13,7 @@ from clerk_backend_api.types.basemodel import Unset
 from clerk_backend_api.utils import RetryConfig
 
 from pytest_clerk_mock.models.auth import DEFAULT_ORG_ROLE, AuthIdentity, MockClerkUser
-from pytest_clerk_mock.models.transport import ClerkFault
+from pytest_clerk_mock.models.transport import ClerkConnectionFault, ClerkErrorFault, ClerkFault
 from pytest_clerk_mock.services.actor_tokens import MockActorTokensClient
 from pytest_clerk_mock.services.email_addresses import MockEmailAddressesClient
 from pytest_clerk_mock.services.invitations import MockInvitationsClient
@@ -175,10 +175,10 @@ class MockClerkClient:
         headers: dict[str, str] | None = None,
         times: int | None = None,
     ) -> None:
-        """Answer matching requests with a Clerk error body, until cleared or for `times` requests."""
+        """Serve a Clerk error response for requests matching a method and path."""
 
         self.faults.append(
-            ClerkFault(
+            ClerkErrorFault(
                 method=method,
                 pattern=compile_clerk_path(path),
                 status=status,
@@ -195,10 +195,10 @@ class MockClerkClient:
         exception: type[httpx.TransportError] = httpx.ConnectError,
         times: int | None = None,
     ) -> None:
-        """Raise an httpx transport error for matching requests, until cleared or for `times` requests."""
+        """Raise an httpx transport error for requests matching a method and path."""
 
         self.faults.append(
-            ClerkFault(
+            ClerkConnectionFault(
                 method=method,
                 pattern=compile_clerk_path(path),
                 exception=exception,

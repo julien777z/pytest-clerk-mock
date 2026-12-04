@@ -1,5 +1,6 @@
 import re
 from collections.abc import Mapping
+from http import HTTPStatus
 from typing import Final
 
 import httpx
@@ -47,20 +48,43 @@ class ClerkRoute(BaseModel):
         return arguments
 
 
-class ClerkFault(BaseModel):
+class ClerkFaultBase(BaseModel):
     """A failure served for requests matching one method and path."""
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     method: str
     pattern: re.Pattern[str]
-    status: int | None = None
-    errors: list[models.ClerkError] = []
-    headers: dict[str, str] = {}
-    exception: type[httpx.TransportError] | None = None
     remaining: int | None = None
 
     def matches(self, request: httpx.Request) -> bool:
         """Return whether this fault applies to a request."""
 
         return request.method == self.method and self.pattern.fullmatch(request.url.path) is not None
+
+
+class ClerkErrorFault(ClerkFaultBase):
+    """A Clerk error response served in place of a matching request's answer."""
+
+    status: HTTPStatus
+    errors: list[models.ClerkError]
+    headers: dict[str, str]
+
+
+class ClerkConnectionFault(ClerkFaultBase):
+    """An httpx transport error raised for a matching request."""
+
+    exception: type[httpx.TransportError]
+
+
+ClerkFault = ClerkErrorFault | ClerkConnectionFault
+
+
+class ResolvedOperation(BaseModel):
+    """The mock service operation serving a request, and its keyword arguments."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    service: object
+    operation: str
+    arguments: dict[str, object]
