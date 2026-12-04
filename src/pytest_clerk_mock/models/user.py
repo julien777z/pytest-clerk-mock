@@ -123,8 +123,8 @@ class MockUser(BaseModel):
     bypass_client_trust: bool = False
     deprovisioned: bool | None = None
     scim: dict | None = None
-    directories: list[dict] = Field(default_factory=list)
-    directory: dict | None = None
+    directories: list[models.SCIMUserMetadata] = Field(default_factory=list)
+    directory: models.UserDirectory | None = None
 
     def to_public_user_data(self) -> models.OrganizationMembershipPublicUserData:
         """Return the public data Clerk shows for this user as an organization member."""
