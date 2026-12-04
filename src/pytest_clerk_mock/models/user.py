@@ -3,6 +3,8 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from pytest_clerk_mock.utils import clerk_milliseconds
+
 
 class MockVerification(BaseModel):
     """Represents a Clerk one-time-code verification object."""
@@ -26,8 +28,8 @@ class MockEmailAddress(BaseModel):
     verification: MockVerification | None = None
     linked_to: list[dict] = Field(default_factory=list)
     matches_sso_connection: bool | None = None
-    created_at: int = Field(default_factory=lambda: int(datetime.now().timestamp() * 1000))
-    updated_at: int = Field(default_factory=lambda: int(datetime.now().timestamp() * 1000))
+    created_at: int = Field(default_factory=lambda: clerk_milliseconds(datetime.now()))
+    updated_at: int = Field(default_factory=lambda: clerk_milliseconds(datetime.now()))
 
     @classmethod
     def create(cls, email: str, email_id: str, *, verified: bool = True) -> Self:
@@ -55,8 +57,8 @@ class MockPhoneNumber(BaseModel):
     reserved: bool = False
     verification: MockVerification | None = None
     linked_to: list[dict] = Field(default_factory=list)
-    created_at: int = Field(default_factory=lambda: int(datetime.now().timestamp() * 1000))
-    updated_at: int = Field(default_factory=lambda: int(datetime.now().timestamp() * 1000))
+    created_at: int = Field(default_factory=lambda: clerk_milliseconds(datetime.now()))
+    updated_at: int = Field(default_factory=lambda: clerk_milliseconds(datetime.now()))
 
     @classmethod
     def create(cls, phone: str, phone_id: str) -> Self:
@@ -108,8 +110,8 @@ class MockUser(BaseModel):
     locked: bool = False
     lockout_expires_in_seconds: int | None = None
     verification_attempts_remaining: int | None = None
-    created_at: int = Field(default_factory=lambda: int(datetime.now().timestamp() * 1000))
-    updated_at: int = Field(default_factory=lambda: int(datetime.now().timestamp() * 1000))
+    created_at: int = Field(default_factory=lambda: clerk_milliseconds(datetime.now()))
+    updated_at: int = Field(default_factory=lambda: clerk_milliseconds(datetime.now()))
     delete_self_enabled: bool = True
     create_organization_enabled: bool = True
     last_active_at: int | None = None

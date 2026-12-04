@@ -1,53 +1,24 @@
 from __future__ import annotations
 
-from http import HTTPStatus
 from typing import Final, Mapping
 
 from clerk_backend_api import models, utils
-from clerk_backend_api.models import ClerkErrors
 from clerk_backend_api.models.replaceuseremailaddressop import IdentificationStatus
 from clerk_backend_api.types import UNSET, OptionalNullable
 
-from pytest_clerk_mock.models.user import MockEmailAddress, MockUser, MockVerification
-from pytest_clerk_mock.services.users import MockUsersClient
+from pytest_clerk_mock.models.user import MockEmailAddress, MockVerification
+from pytest_clerk_mock.services.users import MockUsersClient, create_email_exists_error
 from pytest_clerk_mock.utils import (
-    create_clerk_error,
     generate_clerk_id,
     get_request_value,
     resolve_optional_nullable,
 )
 
-RESOURCE_NOT_FOUND_ERROR_CODE: Final[str] = "resource_not_found"
-EMAIL_EXISTS_ERROR_CODE: Final[str] = "form_identifier_exists"
-EMAIL_NOT_FOUND_RESPONSE_TEXT: Final[str] = "Email address not found."
-EMAIL_EXISTS_RESPONSE_TEXT: Final[str] = "That email address is taken."
 VERIFIED_STATUS: Final[str] = "verified"
 
 
-def _create_email_not_found_error(email_address_id: str) -> ClerkErrors:
-    """Create a ClerkErrors exception for a missing email address."""
-
-    return create_clerk_error(
-        status_code=HTTPStatus.NOT_FOUND,
-        response_text=EMAIL_NOT_FOUND_RESPONSE_TEXT,
-        code=RESOURCE_NOT_FOUND_ERROR_CODE,
-        message=f"Email address not found: {email_address_id}",
-    )
-
-
-def _create_email_exists_error(email: str) -> ClerkErrors:
-    """Create a ClerkErrors exception for an email address another user holds."""
-
-    return create_clerk_error(
-        status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
-        response_text=EMAIL_EXISTS_RESPONSE_TEXT,
-        code=EMAIL_EXISTS_ERROR_CODE,
-        message=f"That email address is taken: {email}",
-    )
-
-
-def _build_verification_response(status: str) -> models.VerificationResponse:
-    """Build a verification payload in the given status."""
+def build_verification_response(status: str) -> models.VerificationResponse:
+    """Build an email address verification payload in the given status."""
 
     return models.VerificationResponse.model_validate(
         {"object": "verification", "status": status, "strategy": "email_code", "attempts": 0}
@@ -60,47 +31,27 @@ class MockEmailAddressesClient:
     def __init__(self, users: MockUsersClient) -> None:
         self._users = users
 
-    def _owner_of(self, email_address_id: str) -> MockUser:
-        """Return the user holding an email address, or raise the Clerk not-found error."""
-
-        owner = next(
-            (
-                user
-                for user in self._users._users.values()
-                if any(email.id == email_address_id for email in user.email_addresses)
-            ),
-            None,
-        )
-
-        if owner is None:
-            raise _create_email_not_found_error(email_address_id)
-
-        return owner
-
-    def _address(self, email_address_id: str) -> MockEmailAddress:
+    def get_address_or_error(self, email_address_id: str) -> MockEmailAddress:
         """Return a stored email address, or raise the Clerk not-found error."""
 
-        owner = self._owner_of(email_address_id)
+        owner = self._users.email_address_owner(email_address_id)
 
         return next(email for email in owner.email_addresses if email.id == email_address_id)
 
-    def _attach(self, *, user_id: str, email: str, verified: bool, primary: bool) -> MockEmailAddress:
+    def attach(self, *, user_id: str, email: str, verified: bool, primary: bool) -> MockEmailAddress:
         """Add an email address to a user, refusing one another user already holds."""
 
-        owner = self._users._get_user_or_error(user_id)
-        holder = self._users._emails.get(email.lower())
+        owner = self._users.get_user_or_error(user_id)
+        holder = self._users.email_holder(email)
 
         if holder is not None and holder != user_id:
-            raise _create_email_exists_error(email)
+            raise create_email_exists_error()
 
         address = MockEmailAddress.create(email, generate_clerk_id("idn"), verified=verified)
-        updates: dict[str, object] = {"email_addresses": [*owner.email_addresses, address]}
+        keeps_primary = not primary and owner.primary_email_address_id is not None
+        primary_email_address_id = owner.primary_email_address_id if keeps_primary else address.id
 
-        if primary or owner.primary_email_address_id is None:
-            updates["primary_email_address_id"] = address.id
-
-        self._users._update_user(user_id, **updates)
-        self._users._emails[email.lower()] = user_id
+        self._users.set_email_addresses(user_id, [*owner.email_addresses, address], primary_email_address_id)
 
         return address
 
@@ -119,7 +70,7 @@ class MockEmailAddressesClient:
 
         _ = retries, server_url, timeout_ms, http_headers
 
-        return self._attach(
+        return self.attach(
             user_id=get_request_value(request, "user_id"),
             email=get_request_value(request, "email_address"),
             verified=bool(resolve_optional_nullable(get_request_value(request, "verified", UNSET))),
@@ -139,7 +90,7 @@ class MockEmailAddressesClient:
 
         _ = retries, server_url, timeout_ms, http_headers
 
-        return self._address(email_address_id)
+        return self.get_address_or_error(email_address_id)
 
     def delete(
         self,
@@ -154,20 +105,15 @@ class MockEmailAddressesClient:
 
         _ = retries, server_url, timeout_ms, http_headers
 
-        owner = self._owner_of(email_address_id)
-        address = self._address(email_address_id)
+        owner = self._users.email_address_owner(email_address_id)
         remaining = [email for email in owner.email_addresses if email.id != email_address_id]
         primary = owner.primary_email_address_id
 
-        self._users._update_user(
+        self._users.set_email_addresses(
             owner.id,
-            email_addresses=remaining,
-            primary_email_address_id=(
-                remaining[0].id if primary == email_address_id and remaining else primary
-            ),
+            remaining,
+            remaining[0].id if primary == email_address_id and remaining else primary,
         )
-
-        self._users._emails.pop(address.email_address.lower(), None)
 
         return models.DeletedObject(object="email_address", deleted=True, id=email_address_id)
 
@@ -187,7 +133,7 @@ class MockEmailAddressesClient:
 
         _ = notify_primary_email_address_changed, retries, server_url, timeout_ms, http_headers
 
-        owner = self._owner_of(email_address_id)
+        owner = self._users.email_address_owner(email_address_id)
         resolved_verified = resolve_optional_nullable(verified)
         updated = [
             (
@@ -205,14 +151,13 @@ class MockEmailAddressesClient:
             for email in owner.email_addresses
         ]
 
-        updates: dict[str, object] = {"email_addresses": updated}
+        self._users.set_email_addresses(
+            owner.id,
+            updated,
+            email_address_id if resolve_optional_nullable(primary) else owner.primary_email_address_id,
+        )
 
-        if resolve_optional_nullable(primary):
-            updates["primary_email_address_id"] = email_address_id
-
-        self._users._update_user(owner.id, **updates)
-
-        return self._address(email_address_id)
+        return self.get_address_or_error(email_address_id)
 
     def replace_for_user(
         self,
@@ -230,9 +175,9 @@ class MockEmailAddressesClient:
 
         _ = notify_primary_email_address_changed, retries, server_url, timeout_ms, http_headers
 
-        owner = self._users._get_user_or_error(user_id)
+        owner = self._users.get_user_or_error(user_id)
         previous = owner.primary_email_address_id
-        address = self._attach(
+        address = self.attach(
             user_id=user_id,
             email=email_address,
             verified=identification_status is IdentificationStatus.VERIFIED,
@@ -257,9 +202,9 @@ class MockEmailAddressesClient:
 
         _ = retries, server_url, timeout_ms, http_headers
 
-        self._address(email_address_id)
+        self.get_address_or_error(email_address_id)
 
-        return _build_verification_response("unverified")
+        return build_verification_response("unverified")
 
     def attempt_verification(
         self,
@@ -278,7 +223,7 @@ class MockEmailAddressesClient:
 
         self.update(email_address_id=email_address_id, verified=True)
 
-        return _build_verification_response(VERIFIED_STATUS)
+        return build_verification_response(VERIFIED_STATUS)
 
     async def create_async(
         self,

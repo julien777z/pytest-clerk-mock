@@ -1,44 +1,24 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from http import HTTPStatus
 from typing import Final, Mapping
 
 import jwt
 from clerk_backend_api import models, utils
-from clerk_backend_api.models import ClerkErrors
 from clerk_backend_api.types import UNSET, OptionalNullable
 
-from pytest_clerk_mock.models.errors import ClerkErrorCode
 from pytest_clerk_mock.services.users import MockUsersClient
 from pytest_clerk_mock.tokens import SESSION_TOKEN_ALGORITHM, session_signing_key
 from pytest_clerk_mock.utils import (
     SIGN_IN_TICKET_URL,
-    create_clerk_error,
+    clerk_milliseconds,
+    create_clerk_not_found_error,
     generate_clerk_id,
     get_request_value,
     resolve_optional_nullable,
 )
 
-SIGN_IN_TOKEN_NOT_FOUND_RESPONSE_TEXT: Final[str] = "Sign-in token not found."
 DEFAULT_SIGN_IN_TOKEN_LIFETIME: Final[timedelta] = timedelta(days=30)
-
-
-def _create_sign_in_token_not_found_error(sign_in_token_id: str) -> ClerkErrors:
-    """Create a ClerkErrors exception for a missing sign-in token."""
-
-    return create_clerk_error(
-        status_code=HTTPStatus.NOT_FOUND,
-        response_text=SIGN_IN_TOKEN_NOT_FOUND_RESPONSE_TEXT,
-        code=ClerkErrorCode.RESOURCE_NOT_FOUND,
-        message=f"Sign-in token not found: {sign_in_token_id}",
-    )
-
-
-def _milliseconds(moment: datetime) -> int:
-    """Return a moment as Clerk's millisecond timestamp."""
-
-    return int(moment.timestamp() * 1000)
 
 
 class MockSignInTokensClient:
@@ -75,7 +55,7 @@ class MockSignInTokensClient:
         _ = retries, server_url, timeout_ms, http_headers
 
         user_id = get_request_value(request, "user_id")
-        self._users._get_user_or_error(user_id)
+        self._users.get_user_or_error(user_id)
         issued_at = datetime.now()
         lifetime = resolve_optional_nullable(get_request_value(request, "expires_in_seconds"))
         expires_at = issued_at + (
@@ -97,8 +77,8 @@ class MockSignInTokensClient:
                 "user_id": user_id,
                 "token": ticket,
                 "url": SIGN_IN_TICKET_URL.format(token=ticket),
-                "created_at": _milliseconds(issued_at),
-                "updated_at": _milliseconds(issued_at),
+                "created_at": clerk_milliseconds(issued_at),
+                "updated_at": clerk_milliseconds(issued_at),
             }
         )
 
@@ -120,10 +100,13 @@ class MockSignInTokensClient:
         _ = retries, server_url, timeout_ms, http_headers
 
         if sign_in_token_id not in self._tokens:
-            raise _create_sign_in_token_not_found_error(sign_in_token_id)
+            raise create_clerk_not_found_error(resource="Sign-in token", identifier=sign_in_token_id)
 
         revoked = self._tokens[sign_in_token_id].model_copy(
-            update={"status": models.SignInTokenStatus.REVOKED, "updated_at": _milliseconds(datetime.now())}
+            update={
+                "status": models.SignInTokenStatus.REVOKED,
+                "updated_at": clerk_milliseconds(datetime.now()),
+            }
         )
 
         self._tokens[sign_in_token_id] = revoked

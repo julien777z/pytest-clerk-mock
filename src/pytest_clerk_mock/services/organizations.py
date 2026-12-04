@@ -1,26 +1,23 @@
 from __future__ import annotations
 
-from http import HTTPStatus
 from typing import Any, Final, Iterable, Mapping
 
 from clerk_backend_api import models, utils
 from clerk_backend_api.types import UNSET, OptionalNullable
 
 from pytest_clerk_mock.interfaces.organization_requests import MetadataDict
-from pytest_clerk_mock.models.errors import ClerkErrorCode
 from pytest_clerk_mock.models.organization import MockOrganization, MockOrganizationsResponse
 from pytest_clerk_mock.utils import (
     build_commerce_credit_balance_response,
     build_commerce_credit_ledger_response,
     build_commerce_subscription,
-    create_clerk_error,
+    create_clerk_not_found_error,
     generate_clerk_id,
     get_request_value,
     resolve_optional_nullable,
     resolve_rfc3339_epoch_ms,
 )
 
-ORGANIZATION_NOT_FOUND_RESPONSE_TEXT: Final[str] = "Organization not found."
 DEFAULT_MAX_ALLOWED_MEMBERSHIPS: Final[int] = 0
 DEFAULT_CURRENCY: Final[str] = "usd"
 
@@ -76,18 +73,18 @@ class MockOrganizationsClient:
 
         self._organizations.clear()
 
-    def _get_organization_or_error(self, organization_id: str) -> MockOrganization:
+    def get_or_error(self, organization_id: str) -> MockOrganization:
         """Return a stored organization or raise the Clerk not-found error."""
 
         if organization_id not in self._organizations:
-            raise create_clerk_error(
-                status_code=HTTPStatus.NOT_FOUND,
-                code=ClerkErrorCode.RESOURCE_NOT_FOUND,
-                message=f"Organization not found: {organization_id}",
-                response_text=ORGANIZATION_NOT_FOUND_RESPONSE_TEXT,
-            )
+            raise create_clerk_not_found_error(resource="Organization", identifier=organization_id)
 
         return self._organizations[organization_id]
+
+    def find(self, organization_id: str) -> MockOrganization | None:
+        """Return a stored organization."""
+
+        return self._organizations.get(organization_id)
 
     def add(
         self,
@@ -205,7 +202,7 @@ class MockOrganizationsClient:
             timeout_ms,
             http_headers,
         )
-        return self._get_organization_or_error(organization_id)
+        return self.get_or_error(organization_id)
 
     def list(
         self,
@@ -351,7 +348,7 @@ class MockOrganizationsClient:
 
         _ = retries, server_url, timeout_ms, http_headers
 
-        organization = self._get_organization_or_error(organization_id)
+        organization = self.get_or_error(organization_id)
         updated_organization = organization.model_copy(update={"image_url": "", "has_image": False})
         self._organizations[organization_id] = updated_organization
 
@@ -369,7 +366,7 @@ class MockOrganizationsClient:
         """Return a placeholder billing subscription for an organization."""
 
         _ = retries, server_url, timeout_ms, http_headers
-        self._get_organization_or_error(organization_id)
+        self.get_or_error(organization_id)
 
         return build_commerce_subscription(payer_id=organization_id)
 
@@ -387,7 +384,7 @@ class MockOrganizationsClient:
         """Merge metadata into an organization."""
 
         _ = retries, server_url, timeout_ms, http_headers
-        organization = self._get_organization_or_error(organization_id)
+        organization = self.get_or_error(organization_id)
         updated_organization = organization.model_copy(
             update={
                 "public_metadata": {**organization.public_metadata, **(public_metadata or {})},
@@ -412,7 +409,7 @@ class MockOrganizationsClient:
         """Return an OrganizationWithLogo payload for the uploaded logo."""
 
         _ = uploader_user_id, retries, server_url, timeout_ms, http_headers
-        organization = self._get_organization_or_error(organization_id)
+        organization = self.get_or_error(organization_id)
         image_name = get_request_value(file, "name") or "organization-logo"
         image_url = f"https://img.clerk.mock/{organization_id}/{image_name}"
         self._organizations[organization_id] = organization.model_copy(
@@ -654,7 +651,7 @@ class MockOrganizationsClient:
         """Adjust an organization's billing credit balance."""
 
         _ = action, idempotency_key, note, retries, server_url, timeout_ms, http_headers
-        self._get_organization_or_error(organization_id)
+        self.get_or_error(organization_id)
 
         return build_commerce_credit_ledger_response(
             payer_id=organization_id,
@@ -674,7 +671,7 @@ class MockOrganizationsClient:
         """Return a placeholder billing credit balance for an organization."""
 
         _ = retries, server_url, timeout_ms, http_headers
-        self._get_organization_or_error(organization_id)
+        self.get_or_error(organization_id)
 
         return build_commerce_credit_balance_response()
 
@@ -692,7 +689,7 @@ class MockOrganizationsClient:
         """Replace metadata on an organization."""
 
         _ = retries, server_url, timeout_ms, http_headers
-        organization = self._get_organization_or_error(organization_id)
+        organization = self.get_or_error(organization_id)
         update_data: dict[str, Any] = {}
 
         if public_metadata is not None:

@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from http import HTTPStatus
 from typing import Any, Final, List, Mapping
 
 from clerk_backend_api import models, utils
-from clerk_backend_api.models import ClerkErrors
 from clerk_backend_api.types import UNSET, OptionalNullable
 
 from pytest_clerk_mock.models.auth import DEFAULT_ORG_ROLE
@@ -17,32 +15,14 @@ from pytest_clerk_mock.tokens import (
     sign_session_token,
 )
 from pytest_clerk_mock.utils import (
-    create_clerk_error,
+    clerk_milliseconds,
+    create_clerk_not_found_error,
     generate_clerk_id,
     get_request_value,
     resolve_optional_nullable,
 )
 
-RESOURCE_NOT_FOUND_ERROR_CODE: Final[str] = "resource_not_found"
-SESSION_NOT_FOUND_RESPONSE_TEXT: Final[str] = "Session not found."
 SESSION_LIFETIME: Final[timedelta] = timedelta(days=7)
-
-
-def _create_session_not_found_error(session_id: str) -> ClerkErrors:
-    """Create a ClerkErrors exception for a missing session."""
-
-    return create_clerk_error(
-        status_code=HTTPStatus.NOT_FOUND,
-        response_text=SESSION_NOT_FOUND_RESPONSE_TEXT,
-        code=RESOURCE_NOT_FOUND_ERROR_CODE,
-        message=f"Session not found: {session_id}",
-    )
-
-
-def _milliseconds(moment: datetime) -> int:
-    """Return a moment as Clerk's millisecond timestamp."""
-
-    return int(moment.timestamp() * 1000)
 
 
 class MockSessionsClient:
@@ -57,18 +37,18 @@ class MockSessionsClient:
 
         self._sessions.clear()
 
-    def _session_or_error(self, session_id: str) -> models.Session:
+    def get_or_error(self, session_id: str) -> models.Session:
         """Return a stored session, or raise the Clerk not-found error."""
 
         if session_id not in self._sessions:
-            raise _create_session_not_found_error(session_id)
+            raise create_clerk_not_found_error(resource="Session", identifier=session_id)
 
         return self._sessions[session_id]
 
-    def _issue_jwt(self, session_id: str, expires_in_seconds: OptionalNullable[int] = UNSET) -> str:
+    def issue_token(self, session_id: str, expires_in_seconds: OptionalNullable[int] = UNSET) -> str:
         """Issue a signed session token for a stored session."""
 
-        session = self._session_or_error(session_id)
+        session = self.get_or_error(session_id)
         lifetime = resolve_optional_nullable(expires_in_seconds)
         claims = build_session_token_claims(
             user_id=session.user_id,
@@ -96,7 +76,7 @@ class MockSessionsClient:
         _ = retries, server_url, timeout_ms, http_headers
 
         user_id = get_request_value(request, "user_id")
-        self._users._get_user_or_error(user_id)
+        self._users.get_user_or_error(user_id)
         started_at = datetime.now()
         session = models.Session.model_validate(
             {
@@ -106,11 +86,11 @@ class MockSessionsClient:
                 "client_id": generate_clerk_id("client"),
                 "status": "active",
                 "last_active_organization_id": get_request_value(request, "active_organization_id"),
-                "last_active_at": _milliseconds(started_at),
-                "expire_at": _milliseconds(started_at + SESSION_LIFETIME),
-                "abandon_at": _milliseconds(started_at + SESSION_LIFETIME),
-                "created_at": _milliseconds(started_at),
-                "updated_at": _milliseconds(started_at),
+                "last_active_at": clerk_milliseconds(started_at),
+                "expire_at": clerk_milliseconds(started_at + SESSION_LIFETIME),
+                "abandon_at": clerk_milliseconds(started_at + SESSION_LIFETIME),
+                "created_at": clerk_milliseconds(started_at),
+                "updated_at": clerk_milliseconds(started_at),
             }
         )
 
@@ -131,7 +111,7 @@ class MockSessionsClient:
 
         _ = retries, server_url, timeout_ms, http_headers
 
-        return self._session_or_error(session_id)
+        return self.get_or_error(session_id)
 
     def list(
         self,
@@ -180,8 +160,8 @@ class MockSessionsClient:
 
         _ = retries, server_url, timeout_ms, http_headers
 
-        revoked = self._session_or_error(session_id).model_copy(
-            update={"status": models.Status.REVOKED, "updated_at": _milliseconds(datetime.now())}
+        revoked = self.get_or_error(session_id).model_copy(
+            update={"status": models.Status.REVOKED, "updated_at": clerk_milliseconds(datetime.now())}
         )
 
         self._sessions[session_id] = revoked
@@ -203,7 +183,7 @@ class MockSessionsClient:
         _ = retries, server_url, timeout_ms, http_headers
 
         return models.CreateSessionTokenResponseBody.model_validate(
-            {"object": "token", "jwt": self._issue_jwt(session_id, expires_in_seconds)}
+            {"object": "token", "jwt": self.issue_token(session_id, expires_in_seconds)}
         )
 
     def create_token_from_template(
@@ -222,7 +202,7 @@ class MockSessionsClient:
         _ = template_name, retries, server_url, timeout_ms, http_headers
 
         return models.CreateSessionTokenFromTemplateResponseBody.model_validate(
-            {"object": "token", "jwt": self._issue_jwt(session_id, expires_in_seconds)}
+            {"object": "token", "jwt": self.issue_token(session_id, expires_in_seconds)}
         )
 
     def refresh(
@@ -245,7 +225,7 @@ class MockSessionsClient:
         _ = expired_token, refresh_token, request_origin, request_headers, format_, request_originating_ip
         _ = retries, server_url, timeout_ms, http_headers
 
-        return models.Token.model_validate({"object": "token", "jwt": self._issue_jwt(session_id)})
+        return models.Token.model_validate({"object": "token", "jwt": self.issue_token(session_id)})
 
     async def create_async(
         self,

@@ -235,9 +235,7 @@ class MockClerkClient:
             raise ValueError(NO_SIGNED_IN_USER_MESSAGE)
 
         resolved_org_id = self.identity.org_id if isinstance(org_id, Unset) else org_id
-        organization = (
-            None if resolved_org_id is None else self._organizations._organizations.get(resolved_org_id)
-        )
+        organization = None if resolved_org_id is None else self._organizations.find(resolved_org_id)
 
         claims = build_session_token_claims(
             user_id=resolved_user_id,

@@ -1,40 +1,19 @@
 from __future__ import annotations
 
 from datetime import datetime
-from http import HTTPStatus
-from typing import Final, Mapping
+from typing import Mapping
 
 from clerk_backend_api import models, utils
-from clerk_backend_api.models import ClerkErrors
 from clerk_backend_api.types import UNSET, OptionalNullable
 
 from pytest_clerk_mock.services.users import MockUsersClient
 from pytest_clerk_mock.utils import (
     SIGN_IN_TICKET_URL,
-    create_clerk_error,
+    clerk_milliseconds,
+    create_clerk_not_found_error,
     generate_clerk_id,
     get_request_value,
 )
-
-RESOURCE_NOT_FOUND_ERROR_CODE: Final[str] = "resource_not_found"
-ACTOR_TOKEN_NOT_FOUND_RESPONSE_TEXT: Final[str] = "Actor token not found."
-
-
-def _create_actor_token_not_found_error(actor_token_id: str) -> ClerkErrors:
-    """Create a ClerkErrors exception for a missing actor token."""
-
-    return create_clerk_error(
-        status_code=HTTPStatus.NOT_FOUND,
-        response_text=ACTOR_TOKEN_NOT_FOUND_RESPONSE_TEXT,
-        code=RESOURCE_NOT_FOUND_ERROR_CODE,
-        message=f"Actor token not found: {actor_token_id}",
-    )
-
-
-def _now_milliseconds() -> int:
-    """Return the current time as Clerk's millisecond timestamp."""
-
-    return int(datetime.now().timestamp() * 1000)
 
 
 class MockActorTokensClient:
@@ -65,9 +44,9 @@ class MockActorTokensClient:
         _ = retries, server_url, timeout_ms, http_headers
 
         user_id = get_request_value(request, "user_id")
-        self._users._get_user_or_error(user_id)
+        self._users.get_user_or_error(user_id)
         token = generate_clerk_id("act_tkn")
-        issued_at = _now_milliseconds()
+        issued_at = clerk_milliseconds(datetime.now())
         actor_token = models.ActorToken.model_validate(
             {
                 "object": "actor_token",
@@ -100,10 +79,13 @@ class MockActorTokensClient:
         _ = retries, server_url, timeout_ms, http_headers
 
         if actor_token_id not in self._tokens:
-            raise _create_actor_token_not_found_error(actor_token_id)
+            raise create_clerk_not_found_error(resource="Actor token", identifier=actor_token_id)
 
         revoked = self._tokens[actor_token_id].model_copy(
-            update={"status": models.ActorTokenStatus.REVOKED, "updated_at": _now_milliseconds()}
+            update={
+                "status": models.ActorTokenStatus.REVOKED,
+                "updated_at": clerk_milliseconds(datetime.now()),
+            }
         )
 
         self._tokens[actor_token_id] = revoked

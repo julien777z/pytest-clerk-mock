@@ -68,7 +68,7 @@ class MockOrganizationMembershipsClient:
         key = self._make_key(organization_id, user_id)
         membership = MockOrganizationMembership(
             id=generate_clerk_id("orgmem"),
-            organization=self._organizations._get_organization_or_error(organization_id),
+            organization=self._organizations.get_or_error(organization_id),
             organization_id=organization_id,
             user_id=user_id,
             public_user_data=MockPublicUserData.from_mock_user(user_id, self._users._users.get(user_id)),

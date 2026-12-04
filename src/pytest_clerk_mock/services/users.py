@@ -20,6 +20,7 @@ from pytest_clerk_mock.utils import (
     build_commerce_credit_ledger_response,
     build_commerce_subscription,
     create_clerk_error,
+    create_clerk_not_found_error,
     generate_clerk_id,
     get_request_value,
     resolve_optional_nullable,
@@ -28,31 +29,20 @@ from pytest_clerk_mock.utils import (
 
 EMAIL_EXISTS_MESSAGE: Final[str] = "That email address is taken. Please try another."
 EMAIL_EXISTS_RESPONSE_TEXT: Final[str] = "That email address is taken."
-USER_NOT_FOUND_RESPONSE_TEXT: Final[str] = "User not found."
+USER_ID_EXISTS_MESSAGE: Final[str] = "That user ID is taken."
 DEFAULT_CURRENCY: Final[str] = "usd"
 DEFAULT_GET_USER_LIST_REQUEST: Final[models.GetUserListRequest] = models.GetUserListRequest()
 DEFAULT_GET_USERS_COUNT_REQUEST: Final[models.GetUsersCountRequest] = models.GetUsersCountRequest()
 
 
-def _create_email_exists_error(email: str) -> ClerkErrors:
-    """Create a ClerkErrors exception for duplicate email."""
+def create_email_exists_error() -> ClerkErrors:
+    """Create the ClerkErrors exception Clerk returns for an email address another user holds."""
 
     return create_clerk_error(
         status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
         response_text=EMAIL_EXISTS_RESPONSE_TEXT,
         code=ClerkErrorCode.EMAIL_EXISTS,
         message=EMAIL_EXISTS_MESSAGE,
-    )
-
-
-def _create_user_not_found_error(user_id: str) -> ClerkErrors:
-    """Create a ClerkErrors exception for missing users."""
-
-    return create_clerk_error(
-        status_code=HTTPStatus.NOT_FOUND,
-        response_text=USER_NOT_FOUND_RESPONSE_TEXT,
-        code=ClerkErrorCode.RESOURCE_NOT_FOUND,
-        message=f"User not found: {user_id}",
     )
 
 
@@ -82,7 +72,7 @@ def _build_empty_organization_invitations() -> models.OrganizationInvitationsWit
     )
 
 
-def _build_trusted_device(
+def build_trusted_device(
     *,
     trusted_device_id: str,
     status: models.TrustedDeviceStatus,
@@ -118,18 +108,62 @@ class MockUsersClient:
         self._emails.clear()
         self._memberships.clear()
 
-    def _get_user_or_error(self, user_id: str) -> MockUser:
+    def get_user_or_error(self, user_id: str) -> MockUser:
         """Return a stored user or raise the Clerk not-found error."""
 
         if user_id not in self._users:
-            raise _create_user_not_found_error(user_id)
+            raise create_clerk_not_found_error(resource="User", identifier=user_id)
 
         return self._users[user_id]
+
+    def email_address_owner(self, email_address_id: str) -> MockUser:
+        """Return the user holding an email address, or raise the Clerk not-found error."""
+
+        owner = next(
+            (
+                user
+                for user in self._users.values()
+                if any(email.id == email_address_id for email in user.email_addresses)
+            ),
+            None,
+        )
+
+        if owner is None:
+            raise create_clerk_not_found_error(resource="Email address", identifier=email_address_id)
+
+        return owner
+
+    def email_holder(self, email: str) -> str | None:
+        """Return the ID of the user holding an email address."""
+
+        return self._emails.get(email.lower())
+
+    def set_email_addresses(
+        self,
+        user_id: str,
+        email_addresses: list[MockEmailAddress],
+        primary_email_address_id: str | None,
+    ) -> MockUser:
+        """Replace a user's email addresses and primary email address."""
+
+        previous = self.get_user_or_error(user_id).email_addresses
+
+        for email in previous:
+            self._emails.pop(email.email_address.lower(), None)
+
+        for email in email_addresses:
+            self._emails[email.email_address.lower()] = user_id
+
+        return self._update_user(
+            user_id,
+            email_addresses=email_addresses,
+            primary_email_address_id=primary_email_address_id,
+        )
 
     def _update_user(self, user_id: str, **updates: Any) -> MockUser:
         """Persist a partial user update and return the updated user."""
 
-        user = self._get_user_or_error(user_id)
+        user = self.get_user_or_error(user_id)
         updated_user = user.model_copy(update=updates)
         self._users[user_id] = updated_user
 
@@ -144,7 +178,7 @@ class MockUsersClient:
     ) -> models.DeletedObject:
         """Delete an identifiable item from a user-owned list field."""
 
-        user = self._get_user_or_error(user_id)
+        user = self.get_user_or_error(user_id)
         items = getattr(user, field_name)
         filtered_items = [
             item
@@ -242,7 +276,7 @@ class MockUsersClient:
         if email_address:
             for email in email_address:
                 if email.lower() in self._emails:
-                    raise _create_email_exists_error(email)
+                    raise create_email_exists_error()
 
         legal_accepted_at_ms = resolve_rfc3339_epoch_ms(legal_accepted_at, field="legal_accepted_at")
 
@@ -313,7 +347,7 @@ class MockUsersClient:
 
         _ = retries, server_url, timeout_ms, http_headers
 
-        return self._get_user_or_error(user_id)
+        return self.get_user_or_error(user_id)
 
     def list(
         self,
@@ -543,7 +577,7 @@ class MockUsersClient:
             http_headers,
         )
 
-        self._get_user_or_error(user_id)
+        self.get_user_or_error(user_id)
         update_data = {
             "external_id": resolve_optional_nullable(external_id),
             "first_name": resolve_optional_nullable(first_name),
@@ -578,7 +612,7 @@ class MockUsersClient:
 
         _ = retries, server_url, timeout_ms, http_headers
 
-        user = self._get_user_or_error(user_id)
+        user = self.get_user_or_error(user_id)
         self._users.pop(user_id)
 
         for email in user.email_addresses:
@@ -848,7 +882,7 @@ class MockUsersClient:
         """Return a placeholder billing subscription for a user."""
 
         _ = retries, server_url, timeout_ms, http_headers
-        self._get_user_or_error(user_id)
+        self.get_user_or_error(user_id)
 
         return build_commerce_subscription(payer_id=user_id)
 
@@ -888,7 +922,7 @@ class MockUsersClient:
         """Return a placeholder OAuth access token."""
 
         _ = paginated, limit, offset, retries, server_url, timeout_ms, http_headers
-        self._get_user_or_error(user_id)
+        self.get_user_or_error(user_id)
 
         return [_build_oauth_access_token(user_id=user_id, provider=provider)]
 
@@ -907,7 +941,7 @@ class MockUsersClient:
         """Return the organization invitations for a user."""
 
         _ = limit, offset, status, retries, server_url, timeout_ms, http_headers
-        self._get_user_or_error(user_id)
+        self.get_user_or_error(user_id)
 
         return _build_empty_organization_invitations()
 
@@ -994,7 +1028,7 @@ class MockUsersClient:
         """Merge metadata into a user."""
 
         _ = retries, server_url, timeout_ms, http_headers
-        user = self._get_user_or_error(user_id)
+        user = self.get_user_or_error(user_id)
         update_data: dict[str, Any] = {}
 
         if public_metadata is not None:
@@ -1021,7 +1055,7 @@ class MockUsersClient:
         """Verify a password against the stored user state."""
 
         _ = retries, server_url, timeout_ms, http_headers
-        user = self._get_user_or_error(user_id)
+        user = self.get_user_or_error(user_id)
 
         return models.VerifyPasswordResponseBody(
             verified=user.password_enabled and bool(password),
@@ -1040,7 +1074,7 @@ class MockUsersClient:
         """Verify a TOTP code against the stored user state."""
 
         _ = retries, server_url, timeout_ms, http_headers
-        user = self._get_user_or_error(user_id)
+        user = self.get_user_or_error(user_id)
 
         return models.VerifyTOTPResponseBody(
             verified=user.totp_enabled and bool(code),
@@ -1059,7 +1093,7 @@ class MockUsersClient:
         """List a user's trusted devices."""
 
         _ = retries, server_url, timeout_ms, http_headers
-        self._get_user_or_error(user_id)
+        self.get_user_or_error(user_id)
 
         return models.TrustedDeviceList(data=[], total_count=0)
 
@@ -1092,9 +1126,9 @@ class MockUsersClient:
         """Revoke a user's trusted device."""
 
         _ = retries, server_url, timeout_ms, http_headers
-        self._get_user_or_error(user_id)
+        self.get_user_or_error(user_id)
 
-        return _build_trusted_device(
+        return build_trusted_device(
             trusted_device_id=trusted_device_id,
             status=models.TrustedDeviceStatus.REVOKED,
         )
@@ -1798,7 +1832,7 @@ class MockUsersClient:
         """Adjust a user's billing credit balance."""
 
         _ = action, idempotency_key, note, retries, server_url, timeout_ms, http_headers
-        self._get_user_or_error(user_id)
+        self.get_user_or_error(user_id)
 
         return build_commerce_credit_ledger_response(
             payer_id=user_id,
@@ -1818,7 +1852,7 @@ class MockUsersClient:
         """Return a placeholder billing credit balance for a user."""
 
         _ = retries, server_url, timeout_ms, http_headers
-        self._get_user_or_error(user_id)
+        self.get_user_or_error(user_id)
 
         return build_commerce_credit_balance_response()
 
@@ -1837,7 +1871,7 @@ class MockUsersClient:
         """Replace metadata on a user."""
 
         _ = retries, server_url, timeout_ms, http_headers
-        self._get_user_or_error(user_id)
+        self.get_user_or_error(user_id)
         update_data: dict[str, Any] = {}
 
         if public_metadata is not None:
@@ -1865,7 +1899,7 @@ class MockUsersClient:
 
         _ = revoke_all_sessions, retries, server_url, timeout_ms, http_headers
 
-        return self._get_user_or_error(user_id)
+        return self.get_user_or_error(user_id)
 
     def unset_password_compromised(
         self,
@@ -1880,7 +1914,7 @@ class MockUsersClient:
 
         _ = retries, server_url, timeout_ms, http_headers
 
-        return self._get_user_or_error(user_id)
+        return self.get_user_or_error(user_id)
 
     async def adjust_billing_credit_balance_async(
         self,

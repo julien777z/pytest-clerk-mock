@@ -1,42 +1,22 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from http import HTTPStatus
 from typing import Final, Iterable, List, Mapping
 
 from clerk_backend_api import models, utils
-from clerk_backend_api.models import ClerkErrors
 from clerk_backend_api.types import UNSET, OptionalNullable
 
-from pytest_clerk_mock.models.errors import ClerkErrorCode
 from pytest_clerk_mock.utils import (
     SIGN_IN_TICKET_URL,
-    create_clerk_error,
+    clerk_milliseconds,
+    create_clerk_not_found_error,
     generate_clerk_id,
     get_request_value,
     resolve_optional_nullable,
 )
 
-INVITATION_NOT_FOUND_RESPONSE_TEXT: Final[str] = "Invitation not found."
 DEFAULT_INVITATION_LIFETIME: Final[timedelta] = timedelta(days=30)
 DESCENDING_PREFIX: Final[str] = "-"
-
-
-def _create_invitation_not_found_error(invitation_id: str) -> ClerkErrors:
-    """Create a ClerkErrors exception for a missing invitation."""
-
-    return create_clerk_error(
-        status_code=HTTPStatus.NOT_FOUND,
-        response_text=INVITATION_NOT_FOUND_RESPONSE_TEXT,
-        code=ClerkErrorCode.RESOURCE_NOT_FOUND,
-        message=f"Invitation not found: {invitation_id}",
-    )
-
-
-def _milliseconds(moment: datetime) -> int:
-    """Return a moment as Clerk's millisecond timestamp."""
-
-    return int(moment.timestamp() * 1000)
 
 
 class MockInvitationsClient:
@@ -56,7 +36,7 @@ class MockInvitationsClient:
 
         self._invitations.clear()
 
-    def _invite(
+    def invite(
         self,
         request: (
             models.CreateInvitationRequestBody
@@ -83,12 +63,12 @@ class MockInvitationsClient:
                 "status": "pending",
                 "revoked": False,
                 "url": SIGN_IN_TICKET_URL.format(token=invitation_id),
-                "expires_at": _milliseconds(
+                "expires_at": clerk_milliseconds(
                     created_at
                     + (DEFAULT_INVITATION_LIFETIME if lifetime is None else timedelta(days=lifetime))
                 ),
-                "created_at": _milliseconds(created_at),
-                "updated_at": _milliseconds(created_at),
+                "created_at": clerk_milliseconds(created_at),
+                "updated_at": clerk_milliseconds(created_at),
             }
         )
 
@@ -111,7 +91,7 @@ class MockInvitationsClient:
 
         _ = retries, server_url, timeout_ms, http_headers
 
-        return self._invite(request)
+        return self.invite(request)
 
     def bulk_create(
         self,
@@ -126,7 +106,7 @@ class MockInvitationsClient:
 
         _ = retries, server_url, timeout_ms, http_headers
 
-        return [self._invite(item) for item in request or []]
+        return [self.invite(item) for item in request or []]
 
     def list(
         self,
@@ -176,13 +156,13 @@ class MockInvitationsClient:
         _ = retries, server_url, timeout_ms, http_headers
 
         if invitation_id not in self._invitations:
-            raise _create_invitation_not_found_error(invitation_id)
+            raise create_clerk_not_found_error(resource="Invitation", identifier=invitation_id)
 
         revoked = self._invitations[invitation_id].model_copy(
             update={
                 "status": models.InvitationStatus.REVOKED,
                 "revoked": True,
-                "updated_at": _milliseconds(datetime.now()),
+                "updated_at": clerk_milliseconds(datetime.now()),
             }
         )
 

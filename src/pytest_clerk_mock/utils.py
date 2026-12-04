@@ -19,6 +19,8 @@ RFC3339_TIMESTAMP_PATTERN: Final[re.Pattern[str]] = re.compile(
 )
 
 SIGN_IN_TICKET_URL: Final[str] = "https://accounts.example.test/sign-in?__clerk_ticket={token}"
+NOT_FOUND_RESPONSE_TEMPLATE: Final[str] = "{resource} not found."
+NOT_FOUND_MESSAGE_TEMPLATE: Final[str] = "{resource} not found: {identifier}"
 UNIX_EPOCH: Final[datetime] = datetime(1970, 1, 1, tzinfo=UTC)
 
 RequestValueT = TypeVar("RequestValueT")
@@ -60,6 +62,23 @@ def create_clerk_error(
         raw_response=response,
         body=body or response_text,
     )
+
+
+def create_clerk_not_found_error(*, resource: str, identifier: str) -> ClerkErrors:
+    """Create the ClerkErrors exception Clerk returns for a resource it does not hold."""
+
+    return create_clerk_error(
+        status_code=HTTPStatus.NOT_FOUND,
+        code=ClerkErrorCode.RESOURCE_NOT_FOUND,
+        message=NOT_FOUND_MESSAGE_TEMPLATE.format(resource=resource, identifier=identifier),
+        response_text=NOT_FOUND_RESPONSE_TEMPLATE.format(resource=resource),
+    )
+
+
+def clerk_milliseconds(moment: datetime) -> int:
+    """Return a moment as Clerk's millisecond timestamp."""
+
+    return int(moment.timestamp() * 1000)
 
 
 def build_commerce_subscription(*, payer_id: str) -> models.CommerceSubscription:

@@ -28,15 +28,28 @@ SELF_PARAMETER_NAME: Final[str] = "self"
 RETURN_KEY: Final[str] = "return"
 LOW_LEVEL_SDK_METHODS: Final[frozenset[str]] = frozenset({"do_request", "do_request_async"})
 SERVICE_CONTRACTS: Final[tuple[tuple[type[object], type[object], frozenset[str]], ...]] = (
-    (Users, MockUsersClient, frozenset({"reset", "set_organization_memberships"})),
-    (OrganizationsSDK, MockOrganizationsClient, frozenset({"add", "reset"})),
+    (
+        Users,
+        MockUsersClient,
+        frozenset(
+            {
+                "email_address_owner",
+                "email_holder",
+                "get_user_or_error",
+                "reset",
+                "set_email_addresses",
+                "set_organization_memberships",
+            }
+        ),
+    ),
+    (OrganizationsSDK, MockOrganizationsClient, frozenset({"add", "find", "get_or_error", "reset"})),
     (OrganizationMembershipsSDK, MockOrganizationMembershipsClient, frozenset({"get", "reset"})),
-    (EmailAddresses, MockEmailAddressesClient, frozenset()),
+    (EmailAddresses, MockEmailAddressesClient, frozenset({"attach", "get_address_or_error"})),
     (ActorTokens, MockActorTokensClient, frozenset({"reset"})),
-    (Sessions, MockSessionsClient, frozenset({"reset"})),
+    (Sessions, MockSessionsClient, frozenset({"get_or_error", "issue_token", "reset"})),
     (JwksSDK, MockJwksClient, frozenset()),
     (SignInTokens, MockSignInTokensClient, frozenset({"reset"})),
-    (Invitations, MockInvitationsClient, frozenset({"reset"})),
+    (Invitations, MockInvitationsClient, frozenset({"invite", "reset"})),
 )
 EXPECTED_CLIENT_PROPERTIES: Final[dict[str, type[object]]] = {
     "users": MockUsersClient,
