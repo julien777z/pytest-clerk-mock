@@ -323,6 +323,7 @@ class MockOrganizationMembershipsClient:
             for membership in self._organizations.memberships.values()
             if membership.organization_id == organization_id
         ]
+
         memberships = self._filter_by_user_ids(memberships, user_ids=user_id)
 
         if role:

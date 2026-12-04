@@ -119,4 +119,5 @@ class TestRouteContracts:
             f"{real_owner.__name__} operations without a route: {sorted(operations - routed)!r}; "
             f"routes without an operation: {sorted(routed - operations)!r}"
         )
+
         assert async_operations == routed

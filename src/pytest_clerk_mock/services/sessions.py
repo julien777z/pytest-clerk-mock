@@ -95,6 +95,7 @@ class MockSessionsClient:
             membership = self._organization_memberships.get(
                 organization_id=organization_id, user_id=session.user_id
             )
+
             organization = SessionTokenOrganization(
                 id=organization_id, rol=membership.role, slg=membership.organization.slug
             )

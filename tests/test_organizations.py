@@ -198,6 +198,7 @@ class TestOrganizationDelete:
         clerk.organization_memberships.create(
             organization_id="org_recreated", user_id=user.id, role="org:member"
         )
+
         clerk.organizations.delete(organization_id="org_recreated")
         mock_clerk.organizations.add("org_recreated", name="Acme")
 
