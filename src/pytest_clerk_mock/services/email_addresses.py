@@ -169,6 +169,7 @@ class MockEmailAddressesClient:
                 remaining[0].id if primary == email_address_id and remaining else primary
             ),
         )
+
         self._users._emails.pop(address.email_address.lower(), None)
 
         return models.DeletedObject(object="email_address", deleted=True, id=email_address_id)
@@ -206,6 +207,7 @@ class MockEmailAddressesClient:
             )
             for email in owner.email_addresses
         ]
+
         updates: dict[str, object] = {"email_addresses": updated}
 
         if resolve_optional_nullable(primary):

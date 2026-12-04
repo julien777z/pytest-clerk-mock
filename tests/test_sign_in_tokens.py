@@ -17,6 +17,7 @@ class TestSignInTokens:
         token = await clerk.sign_in_tokens.create_async(
             request={"user_id": user.id, "expires_in_seconds": 300}
         )
+
         claims = jwt.decode(token.token, mock_clerk.jwt_public_key, algorithms=["RS256"])
 
         assert [issued.token for issued in mock_clerk.sign_in_tokens.issued] == [token.token]

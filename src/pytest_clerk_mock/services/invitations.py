@@ -94,6 +94,7 @@ class MockInvitationsClient:
                 "updated_at": _milliseconds(created_at),
             }
         )
+
         self._invitations[invitation.id] = invitation
 
         return invitation
@@ -159,6 +160,7 @@ class MockInvitationsClient:
             key=lambda invitation: getattr(invitation, sort_field),
             reverse=(order_by or "").startswith(DESCENDING_PREFIX),
         )
+
         start = offset or 0
 
         return matching[start : start + (limit or 10)]
@@ -186,6 +188,7 @@ class MockInvitationsClient:
                 "updated_at": _milliseconds(datetime.now()),
             }
         )
+
         self._invitations[invitation_id] = revoked
 
         return models.InvitationRevoked.model_validate(revoked.model_dump(by_alias=True))

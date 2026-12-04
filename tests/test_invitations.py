@@ -13,6 +13,7 @@ class TestInvitations:
         clerk.invitations.create(
             request={"email_address": "first@example.test", "public_metadata": {"plan": "pro"}}
         )
+
         await clerk.invitations.bulk_create_async(
             request=[{"email_address": "second@example.test"}, {"email_address": "third@example.test"}]
         )
@@ -26,6 +27,7 @@ class TestInvitations:
             "second@example.test",
             "third@example.test",
         ]
+
         assert mock_clerk.invitations.issued[0].public_metadata == {"plan": "pro"}
 
     def test_revoked_invitation_leaves_the_pending_list(self, clerk: Clerk) -> None:

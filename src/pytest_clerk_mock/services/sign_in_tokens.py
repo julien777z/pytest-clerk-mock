@@ -84,12 +84,14 @@ class MockSignInTokensClient:
         expires_at = issued_at + (
             DEFAULT_SIGN_IN_TOKEN_LIFETIME if lifetime is None else timedelta(seconds=lifetime)
         )
+
         sign_in_token_id = generate_clerk_id("sit")
         ticket = jwt.encode(
             {"sid": sign_in_token_id, "sub": user_id, "exp": int(expires_at.timestamp())},
             session_signing_key(),
             algorithm=SESSION_TOKEN_ALGORITHM,
         )
+
         sign_in_token = models.SignInToken.model_validate(
             {
                 "object": "sign_in_token",
@@ -102,6 +104,7 @@ class MockSignInTokensClient:
                 "updated_at": _milliseconds(issued_at),
             }
         )
+
         self._tokens[sign_in_token.id] = sign_in_token
 
         return sign_in_token
@@ -125,6 +128,7 @@ class MockSignInTokensClient:
         revoked = self._tokens[sign_in_token_id].model_copy(
             update={"status": models.SignInTokenStatus.REVOKED, "updated_at": _milliseconds(datetime.now())}
         )
+
         self._tokens[sign_in_token_id] = revoked
 
         return revoked

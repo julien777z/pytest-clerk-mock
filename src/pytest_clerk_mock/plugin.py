@@ -25,6 +25,7 @@ def create_mock_clerk_fixture(
             default_org_id=default_org_id,
             default_org_role=default_org_role,
         )
+
         clock = RetryClock(client.retry_waits)
 
         monkeypatch.setattr("clerk_backend_api.utils.retries.time", clock.time_module)

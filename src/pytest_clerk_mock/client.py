@@ -71,6 +71,7 @@ class MockClerkClient:
             org_id=None if default_user_id is None else default_org_id,
             org_role=default_org_role,
         )
+
         self.requests: list[httpx.Request] = []
         self.faults: list[ClerkFault] = []
         self.retry_waits: list[float] = []
@@ -237,6 +238,7 @@ class MockClerkClient:
         organization = (
             None if resolved_org_id is None else self._organizations._organizations.get(resolved_org_id)
         )
+
         claims = build_session_token_claims(
             user_id=resolved_user_id,
             session_id=session_id or generate_clerk_id("sess"),

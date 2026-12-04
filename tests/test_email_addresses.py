@@ -18,12 +18,14 @@ class TestEmailAddresses:
                 user_id=user.id, email_address="second@example.test", verified=True, primary=True
             )
         )
+
         stored = clerk.users.get(user_id=user.id)
 
         assert [email.email_address for email in stored.email_addresses] == [
             "first@example.test",
             "second@example.test",
         ]
+
         assert stored.primary_email_address_id == added.id
         assert clerk.email_addresses.get(email_address_id=added.id).email_address == "second@example.test"
 
@@ -67,6 +69,7 @@ class TestEmailAddresses:
         replacement = clerk.email_addresses.replace_for_user(
             user_id=user.id, email_address="new@example.test"
         )
+
         stored = clerk.users.get(user_id=user.id)
 
         assert [email.email_address for email in stored.email_addresses] == ["new@example.test"]

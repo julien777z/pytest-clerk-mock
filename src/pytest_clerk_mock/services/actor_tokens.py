@@ -84,6 +84,7 @@ class MockActorTokensClient:
                 "updated_at": issued_at,
             }
         )
+
         self._tokens[actor_token.id] = actor_token
 
         return actor_token
@@ -107,6 +108,7 @@ class MockActorTokensClient:
         revoked = self._tokens[actor_token_id].model_copy(
             update={"status": models.ActorTokenStatus.REVOKED, "updated_at": _now_milliseconds()}
         )
+
         self._tokens[actor_token_id] = revoked
 
         return revoked

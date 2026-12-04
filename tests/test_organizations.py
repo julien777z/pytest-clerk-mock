@@ -140,6 +140,7 @@ class TestOrganizationCreate:
                 "created_at": "2026-03-12T00:00:00Z",
             }
         )
+
         stored = clerk.organizations.get(organization_id=org.id)
 
         assert stored.id.startswith("org_")

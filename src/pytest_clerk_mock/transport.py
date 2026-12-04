@@ -54,6 +54,7 @@ SDK_SERVICES: Final[dict[str, type[BaseSDK]]] = {
     "sign_in_tokens": SignInTokens,
     "invitations": Invitations,
 }
+
 ESCAPED_PATH_PARAMETER_PATTERN: Final[re.Pattern[str]] = re.compile(r"\\\{(\w+)\\\}")
 
 

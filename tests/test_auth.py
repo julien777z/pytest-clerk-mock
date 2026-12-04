@@ -86,6 +86,7 @@ class TestSessionTokens:
         claims = jwt.decode(
             mock_clerk.session_token(expires_in=expires_in), options={"verify_signature": False}
         )
+
         token = sign_session_token(SessionTokenClaims.model_validate(claims), signing_key)
         request = httpx.Request(
             "GET", SESSION_TOKEN_AUTHORIZED_PARTY, headers={"Authorization": f"Bearer {token}"}
@@ -114,6 +115,7 @@ class TestSessionTokens:
             SESSION_TOKEN_AUTHORIZED_PARTY,
             headers={"Authorization": f"Bearer {mock_clerk.session_token()}"},
         )
+
         state = authenticate_request(request, AuthenticateRequestOptions(secret_key="sk_test_mock"))
 
         assert state.is_signed_in is True

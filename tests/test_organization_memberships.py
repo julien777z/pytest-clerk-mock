@@ -139,11 +139,13 @@ class TestOrganizationMembershipsList:
             user_id="user_1",
             role="org:member",
         )
+
         clerk.organization_memberships.create(
             organization_id="org_1",
             user_id="user_2",
             role="org:admin",
         )
+
         clerk.organization_memberships.create(
             organization_id="org_2",
             user_id="user_1",
@@ -173,11 +175,13 @@ class TestOrganizationMembershipsList:
             user_id="user_1",
             role="org:member",
         )
+
         clerk.organization_memberships.create(
             organization_id="org_page",
             user_id="user_2",
             role="org:member",
         )
+
         clerk.organization_memberships.create(
             organization_id="org_page",
             user_id="user_3",
@@ -209,11 +213,13 @@ class TestOrganizationMembershipsList:
             user_id="user_1",
             role="org:member",
         )
+
         clerk.organization_memberships.create(
             organization_id="org_filter",
             user_id="user_2",
             role="org:member",
         )
+
         clerk.organization_memberships.create(
             organization_id="org_filter",
             user_id="user_3",
@@ -303,6 +309,7 @@ class TestOrganizationMembershipsList:
             user_id="user_1",
             role="org:member",
         )
+
         clerk.organization_memberships.create(
             organization_id="org_empty_role",
             user_id="user_2",
@@ -332,6 +339,7 @@ class TestOrganizationMembershipsList:
             user_id="user_1",
             role="org:member",
         )
+
         clerk.organization_memberships.create(
             organization_id="org_gen_role",
             user_id="user_2",
@@ -359,6 +367,7 @@ class TestOrganizationMembershipsList:
             user_id="user_1",
             role="org:member",
         )
+
         clerk.organization_memberships.create(
             organization_id="org_roles",
             user_id="user_2",
@@ -388,11 +397,13 @@ class TestOrganizationMembershipsList:
             user_id="user_1",
             role="org:member",
         )
+
         await clerk.organization_memberships.create_async(
             organization_id="org_async",
             user_id="user_2",
             role="org:admin",
         )
+
         await clerk.organization_memberships.create_async(
             organization_id="org_other",
             user_id="user_1",
@@ -425,6 +436,7 @@ class TestOrganizationMembershipsList:
             user_id="user_a",
             role="org:member",
         )
+
         await clerk.organization_memberships.create_async(
             organization_id="org_extended",
             user_id="user_b",
@@ -475,6 +487,7 @@ class TestOrganizationMembershipsReset:
             user_id="user_1",
             role="org:member",
         )
+
         clerk.organization_memberships.create(
             organization_id="org_2",
             user_id="user_2",

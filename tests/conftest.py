@@ -22,6 +22,7 @@ custom_defaults_clerk = create_mock_clerk_fixture(
     default_org_id="custom_org",
     default_org_role="org:custom",
 )
+
 unauthenticated_clerk = create_mock_clerk_fixture(default_user_id=None)
 
 
@@ -48,6 +49,7 @@ class ClerkSeed(BaseModel):
         logo = models.UploadOrganizationLogoFile(
             file_name="logo.png", content=b"logo", content_type="image/png"
         )
+
         image = models.File(file_name="image.png", content=b"image", content_type="image/png")
         arguments: dict[tuple[str, str], dict[str, object]] = {
             ("users", "list"): {},

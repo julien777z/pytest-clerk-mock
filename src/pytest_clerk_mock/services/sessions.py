@@ -116,6 +116,7 @@ class MockSessionsClient:
                 "updated_at": _milliseconds(started_at),
             }
         )
+
         self._sessions[session.id] = session
 
         return session
@@ -164,6 +165,7 @@ class MockSessionsClient:
             key=lambda session: session.created_at,
             reverse=True,
         )
+
         start = offset or 0
 
         return matching[start : start + (limit or 10)]
@@ -184,6 +186,7 @@ class MockSessionsClient:
         revoked = self._session_or_error(session_id).model_copy(
             update={"status": models.Status.REVOKED, "updated_at": _milliseconds(datetime.now())}
         )
+
         self._sessions[session_id] = revoked
 
         return revoked

@@ -140,6 +140,7 @@ class TestRouteContracts:
             for name in discover_public_methods(real_owner)
             if not name.endswith(ASYNC_METHOD_SUFFIX) and name not in LOW_LEVEL_SDK_METHODS
         }
+
         routed = {route.operation for route in CLERK_ROUTES if route.service == service}
 
         assert operations == routed, (
