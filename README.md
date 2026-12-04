@@ -113,8 +113,9 @@ mock_clerk.users.add("user_imported", created_at="2026-01-05T09:30:00Z")
 
 A failed operation answers with a Clerk `{"errors": [...]}` body and a status the SDK maps for that
 operation, so the SDK raises `ClerkErrors` or `SDKError` itself: for example, an unknown user is a 404
-and a membership in an organization the mock does not hold is refused. Error codes Clerk documents,
-such as `user_locked` and `user_merge_not_allowed`, are the ones the mock sends. A request no route serves
+and a membership in an organization the mock does not hold is refused. Where Clerk documents an error
+code, as for `user_locked` and `user_merge_not_allowed`, the mock sends that code; other refusals
+carry a code the mock chooses. A request no route serves
 raises `UnroutedClerkRequestError`, naming its method and path; the SDK does not retry it.
 
 ## Faults And Recorded Requests
