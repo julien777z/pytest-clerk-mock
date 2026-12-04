@@ -82,13 +82,23 @@ Each service on `mock_clerk` is the seeding API: its methods, `_async` twins inc
 SDK's own parameters, so a test seeds state with the same calls it makes through the SDK:
 
 ```python
-organization = mock_clerk.organizations.create(request={"name": "Acme"})
+user = mock_clerk.users.create(email_address=["person@example.test"])
+organization = mock_clerk.organizations.create(request=models.CreateOrganizationRequestBody(name="Acme"))
 mock_clerk.organization_memberships.create(
     organization_id=organization.id,
     user_id=user.id,
     role="org:admin",
 )
 ```
+
+Two helpers store a record under an ID the test chooses, for code that already knows its Clerk IDs:
+
+- `mock_clerk.users.add(user_id, **fields)` takes the keyword parameters of `users.create` and returns
+  the `models.User`; an ID already taken raises Clerk's `form_identifier_exists` error.
+- `mock_clerk.organizations.add(org_id, name="", slug="")` registers an organization.
+
+Users created or added with email addresses hold them verified, the first one primary, as Clerk does
+for users the Backend API creates.
 
 A failed operation answers with the status and `{"errors": [...]}` body Clerk returns, so the SDK
 raises `ClerkErrors` or `SDKError` exactly as it does against Clerk: for example, an unknown user is a

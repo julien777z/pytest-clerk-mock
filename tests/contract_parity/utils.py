@@ -33,6 +33,7 @@ SERVICE_CONTRACTS: Final[tuple[tuple[type[object], type[object], frozenset[str]]
         MockUsersClient,
         frozenset(
             {
+                "add",
                 "email_address_owner",
                 "email_holder",
                 "get_user_or_error",

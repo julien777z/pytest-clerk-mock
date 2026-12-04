@@ -1,6 +1,14 @@
 import pytest
 from clerk_backend_api import Clerk
-from clerk_backend_api.models import Action, ClerkErrors, GetUserListRequest, GetUsersCountRequest
+from clerk_backend_api.models import (
+    Action,
+    ClerkErrors,
+    GetUserListRequest,
+    GetUsersCountRequest,
+    User,
+    VerificationAdminVerificationStatus,
+    VerificationStrategy,
+)
 from clerk_backend_api.types import UNSET, OptionalNullable
 
 from pytest_clerk_mock.client import MockClerkClient
@@ -51,6 +59,8 @@ class TestUserCreate:
         assert user.last_name == "Doe"
         assert len(user.email_addresses) == 1
         assert user.email_addresses[0].email_address == "test@example.com"
+        assert user.email_addresses[0].verification.status == VerificationAdminVerificationStatus.VERIFIED
+        assert user.email_addresses[0].verification.strategy == VerificationStrategy.ADMIN
         assert user.primary_email_address_id == user.email_addresses[0].id
 
     def test_create_user_with_multiple_emails(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
@@ -128,7 +138,7 @@ class TestUserCreate:
 
         errors = exc_info.value.data.errors
         assert len(errors) == 1
-        assert errors[0].code == ClerkErrorCode.EMAIL_EXISTS
+        assert errors[0].code == ClerkErrorCode.IDENTIFIER_EXISTS
 
     @pytest.mark.parametrize(
         ("legal_accepted_at", "expected"),
@@ -187,6 +197,38 @@ class TestUserCreate:
 
         with pytest.raises(ClerkErrors):
             clerk.users.create(email_address=["TEST@EXAMPLE.COM"])
+
+
+class TestUserAdd:
+    """Tests for storing a user under a chosen ID."""
+
+    def test_added_user_reads_back_through_the_sdk(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """An added user keeps its ID, a verified primary email and its legal acceptance time."""
+
+        added = mock_clerk.users.add(
+            "user_chosen",
+            email_address=["chosen@example.test"],
+            first_name="Chosen",
+            legal_accepted_at="2012-10-20T07:15:20.902Z",
+        )
+
+        user = clerk.users.get(user_id="user_chosen")
+
+        assert isinstance(added, User)
+        assert user.first_name == "Chosen"
+        assert user.primary_email_address_id == user.email_addresses[0].id
+        assert user.email_addresses[0].verification.status == VerificationAdminVerificationStatus.VERIFIED
+        assert user.legal_accepted_at == 1350717320902
+
+    def test_add_existing_id_raises(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """Adding a user under an ID already taken raises Clerk's identifier-exists error."""
+
+        mock_clerk.users.add("user_chosen")
+
+        with pytest.raises(ClerkErrors) as exc_info:
+            mock_clerk.users.add("user_chosen")
+
+        assert exc_info.value.data.errors[0].code == ClerkErrorCode.IDENTIFIER_EXISTS
 
 
 class TestUserGet:

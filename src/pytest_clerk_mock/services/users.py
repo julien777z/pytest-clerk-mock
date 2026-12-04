@@ -41,7 +41,7 @@ def create_email_exists_error() -> ClerkErrors:
     return create_clerk_error(
         status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
         response_text=EMAIL_EXISTS_RESPONSE_TEXT,
-        code=ClerkErrorCode.EMAIL_EXISTS,
+        code=ClerkErrorCode.IDENTIFIER_EXISTS,
         message=EMAIL_EXISTS_MESSAGE,
     )
 
@@ -210,6 +210,105 @@ class MockUsersClient:
             total_count=len(memberships),
         )
 
+    def add(
+        self,
+        user_id: str,
+        *,
+        external_id: OptionalNullable[str] = UNSET,
+        first_name: OptionalNullable[str] = UNSET,
+        last_name: OptionalNullable[str] = UNSET,
+        locale: OptionalNullable[str] = UNSET,
+        email_address: Iterable[str] | None = None,
+        email_address_identification_status: Iterable[models.EmailAddressIdentificationStatus] | None = None,
+        phone_number: Iterable[str] | None = None,
+        phone_number_identification_status: Iterable[models.PhoneNumberIdentificationStatus] | None = None,
+        web3_wallet: Iterable[str] | None = None,
+        username: OptionalNullable[str] = UNSET,
+        password: OptionalNullable[str] = UNSET,
+        password_digest: OptionalNullable[str] = UNSET,
+        password_hasher: str | None = None,
+        skip_password_checks: OptionalNullable[bool] = UNSET,
+        skip_password_requirement: OptionalNullable[bool] = UNSET,
+        totp_secret: OptionalNullable[str] = UNSET,
+        backup_codes: Iterable[str] | None = None,
+        public_metadata: Mapping[str, Any] | None = None,
+        private_metadata: Mapping[str, Any] | None = None,
+        unsafe_metadata: Mapping[str, Any] | None = None,
+        delete_self_enabled: OptionalNullable[bool] = UNSET,
+        legal_accepted_at: OptionalNullable[str] = UNSET,
+        skip_legal_checks: OptionalNullable[bool] = UNSET,
+        skip_user_requirement: OptionalNullable[bool] = UNSET,
+        create_organization_enabled: OptionalNullable[bool] = UNSET,
+        create_organizations_limit: OptionalNullable[int] = UNSET,
+        created_at: OptionalNullable[str] = UNSET,
+        bypass_client_trust: OptionalNullable[bool] = UNSET,
+        banned: OptionalNullable[bool] = UNSET,
+        locked: OptionalNullable[bool] = UNSET,
+    ) -> models.User:
+        """Store a user under a chosen ID."""
+
+        _ = (
+            email_address_identification_status,
+            phone_number_identification_status,
+            web3_wallet,
+            password_digest,
+            password_hasher,
+            skip_password_checks,
+            skip_password_requirement,
+            totp_secret,
+            backup_codes,
+            skip_legal_checks,
+            skip_user_requirement,
+            created_at,
+        )
+
+        email_addresses = list(email_address or [])
+        phone_numbers = list(phone_number or [])
+
+        if user_id in self._users:
+            raise create_clerk_error(
+                status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+                response_text=USER_ID_EXISTS_MESSAGE,
+                code=ClerkErrorCode.IDENTIFIER_EXISTS,
+                message=USER_ID_EXISTS_MESSAGE,
+            )
+
+        if any(email.lower() in self._emails for email in email_addresses):
+            raise create_email_exists_error()
+
+        email_objects = [
+            MockEmailAddress.create(email, generate_clerk_id("idn")) for email in email_addresses
+        ]
+        phone_objects = [MockPhoneNumber.create(phone, generate_clerk_id("idn")) for phone in phone_numbers]
+        user = MockUser(
+            id=user_id,
+            external_id=resolve_optional_nullable(external_id),
+            primary_email_address_id=email_objects[0].id if email_objects else None,
+            primary_phone_number_id=phone_objects[0].id if phone_objects else None,
+            username=resolve_optional_nullable(username),
+            first_name=resolve_optional_nullable(first_name),
+            last_name=resolve_optional_nullable(last_name),
+            locale=resolve_optional_nullable(locale),
+            email_addresses=email_objects,
+            phone_numbers=phone_objects,
+            password_enabled=resolve_optional_nullable(password) is not None,
+            public_metadata=public_metadata or {},
+            private_metadata=private_metadata or {},
+            unsafe_metadata=unsafe_metadata or {},
+            delete_self_enabled=resolve_optional_nullable(delete_self_enabled) or True,
+            create_organization_enabled=resolve_optional_nullable(create_organization_enabled) or True,
+            create_organizations_limit=resolve_optional_nullable(create_organizations_limit),
+            legal_accepted_at=resolve_rfc3339_epoch_ms(legal_accepted_at, field="legal_accepted_at"),
+            bypass_client_trust=resolve_optional_nullable(bypass_client_trust) or False,
+            banned=resolve_optional_nullable(banned) or False,
+            locked=resolve_optional_nullable(locked) or False,
+        )
+
+        self._users[user_id] = user
+        self._emails.update((email.lower(), user_id) for email in email_addresses)
+
+        return models.User.model_validate_json(user.model_dump_json(by_alias=True))
+
     def create(
         self,
         *,
@@ -250,89 +349,41 @@ class MockUsersClient:
     ) -> models.User:
         """Create a new user."""
 
-        _ = (
-            email_address_identification_status,
-            phone_number_identification_status,
-            web3_wallet,
-            password_digest,
-            password_hasher,
-            skip_password_checks,
-            skip_password_requirement,
-            totp_secret,
-            backup_codes,
-            skip_legal_checks,
-            skip_user_requirement,
-            created_at,
-            bypass_client_trust,
-            retries,
-            server_url,
-            timeout_ms,
-            http_headers,
+        _ = retries, server_url, timeout_ms, http_headers
+
+        return self.add(
+            generate_clerk_id("user"),
+            external_id=external_id,
+            first_name=first_name,
+            last_name=last_name,
+            locale=locale,
+            email_address=email_address,
+            email_address_identification_status=email_address_identification_status,
+            phone_number=phone_number,
+            phone_number_identification_status=phone_number_identification_status,
+            web3_wallet=web3_wallet,
+            username=username,
+            password=password,
+            password_digest=password_digest,
+            password_hasher=password_hasher,
+            skip_password_checks=skip_password_checks,
+            skip_password_requirement=skip_password_requirement,
+            totp_secret=totp_secret,
+            backup_codes=backup_codes,
+            public_metadata=public_metadata,
+            private_metadata=private_metadata,
+            unsafe_metadata=unsafe_metadata,
+            delete_self_enabled=delete_self_enabled,
+            legal_accepted_at=legal_accepted_at,
+            skip_legal_checks=skip_legal_checks,
+            skip_user_requirement=skip_user_requirement,
+            create_organization_enabled=create_organization_enabled,
+            create_organizations_limit=create_organizations_limit,
+            created_at=created_at,
+            bypass_client_trust=bypass_client_trust,
+            banned=banned,
+            locked=locked,
         )
-
-        email_address = list(email_address) if email_address is not None else None
-        phone_number = list(phone_number) if phone_number is not None else None
-
-        if email_address:
-            for email in email_address:
-                if email.lower() in self._emails:
-                    raise create_email_exists_error()
-
-        legal_accepted_at_ms = resolve_rfc3339_epoch_ms(legal_accepted_at, field="legal_accepted_at")
-
-        user_id = generate_clerk_id("user")
-        email_objects: list[MockEmailAddress] = []
-        primary_email_id: str | None = None
-
-        if email_address:
-            for index, email in enumerate(email_address):
-                email_id = generate_clerk_id("idn")
-                email_obj = MockEmailAddress.create(email=email, email_id=email_id)
-                email_objects.append(email_obj)
-                self._emails[email.lower()] = user_id
-
-                if index == 0:
-                    primary_email_id = email_id
-
-        phone_objects: list[MockPhoneNumber] = []
-        primary_phone_id: str | None = None
-
-        if phone_number:
-            for index, phone in enumerate(phone_number):
-                phone_id = generate_clerk_id("idn")
-                phone_obj = MockPhoneNumber.create(phone=phone, phone_id=phone_id)
-                phone_objects.append(phone_obj)
-
-                if index == 0:
-                    primary_phone_id = phone_id
-
-        user = MockUser(
-            id=user_id,
-            external_id=resolve_optional_nullable(external_id),
-            primary_email_address_id=primary_email_id,
-            primary_phone_number_id=primary_phone_id,
-            username=resolve_optional_nullable(username),
-            first_name=resolve_optional_nullable(first_name),
-            last_name=resolve_optional_nullable(last_name),
-            locale=resolve_optional_nullable(locale),
-            email_addresses=email_objects,
-            phone_numbers=phone_objects,
-            password_enabled=resolve_optional_nullable(password) is not None,
-            public_metadata=public_metadata or {},
-            private_metadata=private_metadata or {},
-            unsafe_metadata=unsafe_metadata or {},
-            delete_self_enabled=resolve_optional_nullable(delete_self_enabled) or True,
-            create_organization_enabled=resolve_optional_nullable(create_organization_enabled) or True,
-            create_organizations_limit=resolve_optional_nullable(create_organizations_limit),
-            legal_accepted_at=legal_accepted_at_ms,
-            bypass_client_trust=resolve_optional_nullable(bypass_client_trust) or False,
-            banned=resolve_optional_nullable(banned) or False,
-            locked=resolve_optional_nullable(locked) or False,
-        )
-
-        self._users[user_id] = user
-
-        return user
 
     def get(
         self,

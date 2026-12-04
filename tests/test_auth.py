@@ -273,7 +273,7 @@ class TestClerkErrorsOnDuplicateEmail:
 
         errors = exc_info.value.data.errors
         assert len(errors) == 1
-        assert errors[0].code == ClerkErrorCode.EMAIL_EXISTS
+        assert errors[0].code == ClerkErrorCode.IDENTIFIER_EXISTS
 
     async def test_duplicate_email_raises_clerk_errors_async(
         self, mock_clerk: MockClerkClient, clerk: Clerk

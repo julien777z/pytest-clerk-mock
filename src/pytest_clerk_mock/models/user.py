@@ -33,17 +33,15 @@ class MockEmailAddress(BaseModel):
 
     @classmethod
     def create(cls, email: str, email_id: str, *, verified: bool = True) -> Self:
-        """Create an email address, verified unless told otherwise."""
+        """Create an email address the Backend API adds, verified by the admin unless told otherwise."""
 
-        return cls(
-            id=email_id,
-            email_address=email,
-            verification=MockVerification(
-                status="verified" if verified else "unverified",
-                strategy="email_code",
-            ),
-            linked_to=[],
+        verification = (
+            MockVerification(object="verification_admin", strategy="admin")
+            if verified
+            else MockVerification(status="unverified", strategy="email_code")
         )
+
+        return cls(id=email_id, email_address=email, verification=verification, linked_to=[])
 
 
 class MockPhoneNumber(BaseModel):
