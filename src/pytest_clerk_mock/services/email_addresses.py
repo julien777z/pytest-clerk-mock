@@ -109,8 +109,6 @@ class MockEmailAddressesClient:
     ) -> models.EmailAddress:
         """Change whether an email address is verified or primary."""
 
-        _ = notify_primary_email_address_changed
-
         owner = self._users.email_address_owner(email_address_id)
         resolved_verified = resolve_optional_nullable(verified)
         updated = [
@@ -146,8 +144,6 @@ class MockEmailAddressesClient:
         notify_primary_email_address_changed: OptionalNullable[bool] = False,
     ) -> models.EmailAddress:
         """Replace a user's primary email address with a new one."""
-
-        _ = notify_primary_email_address_changed
 
         owner = self._users.get_user_or_error(user_id)
         previous = owner.primary_email_address_id

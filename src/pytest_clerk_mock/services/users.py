@@ -958,7 +958,6 @@ class MockUsersClient:
     ) -> List[models.OAuthAccessToken]:
         """Return a placeholder OAuth access token."""
 
-        _ = paginated, limit, offset
         self.get_user_or_error(user_id)
 
         return [_build_oauth_access_token(user_id=user_id, provider=provider)]
@@ -973,7 +972,6 @@ class MockUsersClient:
     ) -> models.OrganizationInvitationsWithPublicOrganizationData:
         """Return the organization invitations for a user."""
 
-        _ = limit, offset, status
         self.get_user_or_error(user_id)
 
         return _build_empty_organization_invitations()
@@ -1195,7 +1193,6 @@ class MockUsersClient:
     ) -> models.CommerceCreditLedgerResponse:
         """Adjust a user's billing credit balance."""
 
-        _ = action, idempotency_key, note
         self.get_user_or_error(user_id)
 
         return build_commerce_credit_ledger_response(

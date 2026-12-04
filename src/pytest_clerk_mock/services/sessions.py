@@ -215,8 +215,6 @@ class MockSessionsClient:
     ) -> models.Session:
         """End a session so it can issue no more tokens."""
 
-        _ = reset_client_trust
-
         return self.set_status(session_id, models.Status.REVOKED)
 
     def update(
@@ -323,8 +321,6 @@ class MockSessionsClient:
     ) -> models.CreateSessionTokenFromTemplateResponseBody:
         """Issue a session token shaped by a JWT template."""
 
-        _ = template_name
-
         return models.CreateSessionTokenFromTemplateResponseBody.model_validate(
             {"object": "token", "jwt": self.issue_token(session_id, expires_in_seconds)}
         )
@@ -343,4 +339,5 @@ class MockSessionsClient:
         """Issue a fresh token for a session."""
 
         _ = expired_token, refresh_token, request_origin, request_headers, format_, request_originating_ip
+
         return models.Token.model_validate({"object": "token", "jwt": self.issue_token(session_id)})

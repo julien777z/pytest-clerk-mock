@@ -238,10 +238,7 @@ class MockOrganizationsClient:
     ) -> models.Organizations:
         """List organizations with Clerk-style filters."""
 
-        user_id = list(user_id) if user_id is not None else None
         organization_id = list(organization_id) if organization_id is not None else None
-
-        _ = include_members_count, include_missing_member_with_elevated_permissions, user_id
         organizations = list(self._organizations.values())
 
         if query:
@@ -424,7 +421,6 @@ class MockOrganizationsClient:
     ) -> models.CommerceCreditLedgerResponse:
         """Adjust an organization's billing credit balance."""
 
-        _ = action, idempotency_key, note
         self.get_or_error(organization_id)
 
         return build_commerce_credit_ledger_response(
