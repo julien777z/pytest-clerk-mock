@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime, timedelta
-from typing import Final, Iterable, List
+from typing import Final, List
 
 from clerk_backend_api import models
 from clerk_backend_api.types import UNSET

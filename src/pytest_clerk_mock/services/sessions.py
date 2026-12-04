@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime, timedelta
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Final, List, Mapping
+from typing import TYPE_CHECKING, Final, List
 
 from clerk_backend_api import models
 from clerk_backend_api.types import UNSET, OptionalNullable
