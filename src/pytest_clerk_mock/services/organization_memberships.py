@@ -239,6 +239,7 @@ class MockOrganizationMembershipsClient:
                 membership,
                 "first_name",
             )
+
             last_name = self.public_user_data_value(
                 membership,
                 "last_name",
@@ -537,6 +538,7 @@ class MockOrganizationMembershipsClient:
                 },
             }
         )
+
         self._memberships[
             MEMBERSHIP_KEY_TEMPLATE.format(organization_id=organization_id, user_id=user_id)
         ] = updated

@@ -34,6 +34,7 @@ class TestSessions:
             jwt.decode(token.jwt, mock_clerk.jwt_public_key, algorithms=[SESSION_TOKEN_ALGORITHM])["sid"]
             == session.id
         )
+
         assert (
             jwt.decode(templated.jwt, mock_clerk.jwt_public_key, algorithms=[SESSION_TOKEN_ALGORITHM])["sub"]
             == user.id
@@ -91,6 +92,7 @@ class TestSessions:
         session = clerk.sessions.create(
             request=CreateSessionRequestBody(user_id=user.id, active_organization_id=organization.id)
         )
+
         token = clerk.sessions.create_token(session_id=session.id)
         claims = jwt.decode(token.jwt, mock_clerk.jwt_public_key, algorithms=[SESSION_TOKEN_ALGORITHM])
 

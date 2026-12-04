@@ -257,6 +257,7 @@ class MockUsersClient:
         email_objects = [
             MockEmailAddress.create(email, generate_clerk_id("idn")) for email in email_addresses
         ]
+
         phone_objects = [MockPhoneNumber.create(phone, generate_clerk_id("idn")) for phone in phone_numbers]
         user = MockUser(
             id=user_id,
@@ -457,6 +458,7 @@ class MockUsersClient:
                 for membership in self.organization_memberships.held()
                 if membership.organization_id in organization_id_set
             }
+
             users = [user for user in users if user.id in member_ids]
 
         if query:

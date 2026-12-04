@@ -42,9 +42,11 @@ def clerk_seed(mock_clerk: MockClerkClient) -> ClerkSeed:
             user_id=user.id, actor=models.CreateActorTokenActor(sub="user_actor")
         )
     )
+
     sign_in_token = mock_clerk.sign_in_tokens.create(
         request=models.CreateSignInTokenRequestBody(user_id=user.id)
     )
+
     invitation = mock_clerk.invitations.create(
         request=models.CreateInvitationRequestBody(email_address="pending@example.test")
     )

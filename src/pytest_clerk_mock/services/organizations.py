@@ -202,6 +202,7 @@ class MockOrganizationsClient:
             timeout_ms,
             http_headers,
         )
+
         return self.get_or_error(organization_id)
 
     def list(

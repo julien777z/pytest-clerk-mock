@@ -60,6 +60,7 @@ class TestOrganizationMembershipsCreate:
         clerk.organization_memberships.create(
             organization_id="org_123", user_id="user_456", role="org:member"
         )
+
         clerk.organizations.update(organization_id="org_123", name="After")
 
         membership = clerk.organization_memberships.list(organization_id="org_123").data[0]
@@ -184,6 +185,7 @@ class TestOrganizationMembershipsList:
 
         for member_id in ("user_1", "user_2"):
             mock_clerk.users.add(member_id)
+
         mock_clerk.organizations.add("org_2")
 
         clerk.organization_memberships.create(
@@ -466,6 +468,7 @@ class TestOrganizationMembershipsList:
 
         for member_id in ("user_1", "user_2"):
             mock_clerk.users.add(member_id)
+
         mock_clerk.organizations.add("org_other")
 
         await clerk.organization_memberships.create_async(
@@ -562,6 +565,7 @@ class TestOrganizationMembershipsReset:
 
         for member_id in ("user_1", "user_2"):
             mock_clerk.users.add(member_id)
+
         mock_clerk.organizations.add("org_2")
 
         clerk.organization_memberships.create(

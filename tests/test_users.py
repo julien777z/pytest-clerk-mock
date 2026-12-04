@@ -253,6 +253,7 @@ class TestUserOrganizationMemberships:
             ("org_first", "org:admin"),
             ("org_second", "org:member"),
         ]
+
         assert clerk.users.get_instance_organization_memberships().total_count == 2
         assert [user.id for user in members] == ["user_member"]
 
