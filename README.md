@@ -92,14 +92,24 @@ mock_clerk.organization_memberships.create(
 )
 ```
 
-Two helpers store a record under an ID the test chooses, for code that already knows its Clerk IDs:
+A few helpers seed records the Backend API cannot create, or store them under an ID the test chooses:
 
 - `mock_clerk.users.add(user_id, **fields)` takes the keyword parameters of `users.create` and returns
   the `models.User`; an ID already taken raises `ValueError`.
 - `mock_clerk.organizations.add(org_id, name="", slug="")` registers an organization.
+- `mock_clerk.users.add_biometric_credential(user_id, platform=..., name=None)` enrolls a biometric
+  credential, which `users.list_biometric_credentials` and `users.list_trusted_devices` return until it
+  is revoked.
+- `mock_clerk.sessions.add_reverification(session_id, level=models.Level.FIRST_FACTOR)` records a
+  completed reverification that `sessions.get_reverification` reads back.
 
 Users created or added with email addresses hold them verified, the first one primary, as Clerk does
-for users the Backend API creates.
+for users the Backend API creates. A `created_at` RFC 3339 timestamp, as Clerk takes for imported
+users, becomes the user's creation time, so a test can seed users who signed up days ago:
+
+```python
+mock_clerk.users.add("user_imported", created_at="2026-01-05T09:30:00Z")
+```
 
 A failed operation answers with the status and `{"errors": [...]}` body Clerk returns, so the SDK
 raises `ClerkErrors` or `SDKError` exactly as it does against Clerk: for example, an unknown user is a
