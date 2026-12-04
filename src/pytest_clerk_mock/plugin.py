@@ -4,6 +4,7 @@ import pytest
 
 from pytest_clerk_mock.client import MockClerkClient
 from pytest_clerk_mock.clock import RetryClock
+from pytest_clerk_mock.models.auth import DEFAULT_ORG_ROLE
 
 MockClerkFixture = Callable[[pytest.MonkeyPatch], Generator[MockClerkClient, None, None]]
 
@@ -11,7 +12,7 @@ MockClerkFixture = Callable[[pytest.MonkeyPatch], Generator[MockClerkClient, Non
 def create_mock_clerk_fixture(
     default_user_id: str | None = "user_test_owner",
     default_org_id: str | None = "org_test_123",
-    default_org_role: str = "org:admin",
+    default_org_role: str = DEFAULT_ORG_ROLE,
     autouse: bool = False,
 ) -> MockClerkFixture:
     """Create a configured `mock_clerk` fixture."""
