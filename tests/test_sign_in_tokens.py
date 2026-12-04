@@ -1,7 +1,7 @@
 import jwt
 import pytest
 from clerk_backend_api import Clerk
-from clerk_backend_api.models import ClerkErrors, SignInTokenStatus
+from clerk_backend_api.models import ClerkErrors, CreateSignInTokenRequestBody, SignInTokenStatus
 
 from pytest_clerk_mock.client import MockClerkClient
 from pytest_clerk_mock.tokens import SESSION_TOKEN_ALGORITHM, SIGN_IN_TICKET_ALGORITHM, sign_in_ticket_secret
@@ -16,7 +16,7 @@ class TestSignInTokens:
         user = mock_clerk.users.create(email_address=["ticket@example.test"])
 
         token = await clerk.sign_in_tokens.create_async(
-            request={"user_id": user.id, "expires_in_seconds": 300}
+            request=CreateSignInTokenRequestBody(user_id=user.id, expires_in_seconds=300)
         )
 
         claims = jwt.decode(token.token, sign_in_ticket_secret(), algorithms=[SIGN_IN_TICKET_ALGORITHM])
@@ -30,7 +30,7 @@ class TestSignInTokens:
         """Test that the session token key does not verify a sign-in ticket."""
 
         user = mock_clerk.users.create(email_address=["ticket@example.test"])
-        token = clerk.sign_in_tokens.create(request={"user_id": user.id})
+        token = clerk.sign_in_tokens.create(request=CreateSignInTokenRequestBody(user_id=user.id))
 
         with pytest.raises(jwt.InvalidTokenError):
             jwt.decode(token.token, mock_clerk.jwt_public_key, algorithms=[SESSION_TOKEN_ALGORITHM])
@@ -39,7 +39,7 @@ class TestSignInTokens:
         """Test that revoking a ticket marks it revoked."""
 
         user = mock_clerk.users.create(email_address=["ticket@example.test"])
-        token = clerk.sign_in_tokens.create(request={"user_id": user.id})
+        token = clerk.sign_in_tokens.create(request=CreateSignInTokenRequestBody(user_id=user.id))
 
         revoked = clerk.sign_in_tokens.revoke(sign_in_token_id=token.id)
 
@@ -50,4 +50,4 @@ class TestSignInTokens:
         """Test that a ticket for an unknown user is refused with Clerk's not-found error."""
 
         with pytest.raises(ClerkErrors):
-            clerk.sign_in_tokens.create(request={"user_id": "user_missing"})
+            clerk.sign_in_tokens.create(request=CreateSignInTokenRequestBody(user_id="user_missing"))

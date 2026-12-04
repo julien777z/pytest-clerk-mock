@@ -91,7 +91,7 @@ class ClerkSeed(BaseModel):
             ("users", "unset_password_compromised"): user,
             ("users", "get_instance_organization_memberships"): {},
             ("organizations", "list"): {},
-            ("organizations", "create"): {"request": {"name": "Created"}},
+            ("organizations", "create"): {"request": models.CreateOrganizationRequestBody(name="Created")},
             ("organizations", "get"): organization,
             ("organizations", "update"): {**organization, "name": "Renamed"},
             ("organizations", "delete"): organization,
@@ -115,7 +115,9 @@ class ClerkSeed(BaseModel):
                 "public_metadata": {"team": "core"},
             },
             ("email_addresses", "create"): {
-                "request": {"user_id": self.user_id, "email_address": "second@example.test"}
+                "request": models.CreateEmailAddressRequestBody(
+                    user_id=self.user_id, email_address="second@example.test"
+                )
             },
             ("email_addresses", "get"): email_address,
             ("email_addresses", "delete"): email_address,
@@ -128,7 +130,9 @@ class ClerkSeed(BaseModel):
             },
             ("email_addresses", "replace_for_user"): {**user, "email_address": "replaced@example.test"},
             ("actor_tokens", "create"): {
-                "request": {"user_id": self.user_id, "actor": {"sub": "user_actor"}}
+                "request": models.CreateActorTokenRequestBody(
+                    user_id=self.user_id, actor=models.CreateActorTokenActor(sub="user_actor")
+                )
             },
             ("actor_tokens", "revoke"): {"actor_token_id": self.actor_token_id},
             ("sessions", "list"): user,
@@ -146,8 +150,12 @@ class ClerkSeed(BaseModel):
             ("jwks", "get_jwks"): {},
             ("sign_in_tokens", "create"): {"request": user},
             ("sign_in_tokens", "revoke"): {"sign_in_token_id": self.sign_in_token_id},
-            ("invitations", "create"): {"request": {"email_address": "invited@example.test"}},
-            ("invitations", "bulk_create"): {"request": [{"email_address": "bulk@example.test"}]},
+            ("invitations", "create"): {
+                "request": models.CreateInvitationRequestBody(email_address="invited@example.test")
+            },
+            ("invitations", "bulk_create"): {
+                "request": [models.RequestBody(email_address="bulk@example.test")]
+            },
             ("invitations", "list"): {"status": models.ListInvitationsQueryParamStatus.PENDING},
             ("invitations", "revoke"): {"invitation_id": self.invitation_id},
         }
@@ -161,16 +169,26 @@ def clerk_seed(mock_clerk: MockClerkClient) -> ClerkSeed:
 
     user = mock_clerk.users.create(email_address=[SEED_EMAIL], password=SEED_PASSWORD)
     other_user = mock_clerk.users.create(email_address=[OTHER_SEED_EMAIL])
-    organization = mock_clerk.organizations.create(request={"name": "Seed", "created_by": user.id})
+    organization = mock_clerk.organizations.create(
+        request=models.CreateOrganizationRequestBody(name="Seed", created_by=user.id)
+    )
 
     mock_clerk.organization_memberships.create(
         organization_id=organization.id, user_id=user.id, role="org:admin"
     )
 
-    session = mock_clerk.sessions.create(request={"user_id": user.id})
-    actor_token = mock_clerk.actor_tokens.create(request={"user_id": user.id, "actor": {"sub": "user_actor"}})
-    sign_in_token = mock_clerk.sign_in_tokens.create(request={"user_id": user.id})
-    invitation = mock_clerk.invitations.create(request={"email_address": "pending@example.test"})
+    session = mock_clerk.sessions.create(request=models.CreateSessionRequestBody(user_id=user.id))
+    actor_token = mock_clerk.actor_tokens.create(
+        request=models.CreateActorTokenRequestBody(
+            user_id=user.id, actor=models.CreateActorTokenActor(sub="user_actor")
+        )
+    )
+    sign_in_token = mock_clerk.sign_in_tokens.create(
+        request=models.CreateSignInTokenRequestBody(user_id=user.id)
+    )
+    invitation = mock_clerk.invitations.create(
+        request=models.CreateInvitationRequestBody(email_address="pending@example.test")
+    )
 
     return ClerkSeed(
         user_id=user.id,

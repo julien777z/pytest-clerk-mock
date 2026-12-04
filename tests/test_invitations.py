@@ -1,5 +1,10 @@
 from clerk_backend_api import Clerk
-from clerk_backend_api.models import InvitationStatus, ListInvitationsQueryParamStatus
+from clerk_backend_api.models import (
+    CreateInvitationRequestBody,
+    InvitationStatus,
+    ListInvitationsQueryParamStatus,
+    RequestBody,
+)
 
 from pytest_clerk_mock.client import MockClerkClient
 
@@ -11,11 +16,16 @@ class TestInvitations:
         """Test that invitations sent one by one and in bulk all list as pending."""
 
         clerk.invitations.create(
-            request={"email_address": "first@example.test", "public_metadata": {"plan": "pro"}}
+            request=CreateInvitationRequestBody(
+                email_address="first@example.test", public_metadata={"plan": "pro"}
+            )
         )
 
         await clerk.invitations.bulk_create_async(
-            request=[{"email_address": "second@example.test"}, {"email_address": "third@example.test"}]
+            request=[
+                RequestBody(email_address="second@example.test"),
+                RequestBody(email_address="third@example.test"),
+            ]
         )
 
         pending = clerk.invitations.list(
@@ -33,7 +43,9 @@ class TestInvitations:
     def test_revoked_invitation_leaves_the_pending_list(self, clerk: Clerk) -> None:
         """Test that a revoked invitation is reported revoked and no longer pending."""
 
-        invitation = clerk.invitations.create(request={"email_address": "revoked@example.test"})
+        invitation = clerk.invitations.create(
+            request=CreateInvitationRequestBody(email_address="revoked@example.test")
+        )
 
         revoked = clerk.invitations.revoke(invitation_id=invitation.id)
 

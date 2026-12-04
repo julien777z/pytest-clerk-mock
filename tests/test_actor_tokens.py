@@ -2,7 +2,13 @@ from http import HTTPStatus
 
 import pytest
 from clerk_backend_api import Clerk
-from clerk_backend_api.models import ActorTokenStatus, ClerkErrors, SDKError
+from clerk_backend_api.models import (
+    ActorTokenStatus,
+    ClerkErrors,
+    CreateActorTokenActor,
+    CreateActorTokenRequestBody,
+    SDKError,
+)
 
 from pytest_clerk_mock.client import MockClerkClient
 
@@ -16,7 +22,9 @@ class TestActorTokens:
         subject = clerk.users.create(email_address=["subject@example.test"])
 
         issued = await clerk.actor_tokens.create_async(
-            request={"user_id": subject.id, "actor": {"sub": "user_actor_example"}}
+            request=CreateActorTokenRequestBody(
+                user_id=subject.id, actor=CreateActorTokenActor(sub="user_actor_example")
+            )
         )
 
         assert issued.status is ActorTokenStatus.PENDING
@@ -28,7 +36,11 @@ class TestActorTokens:
         """Test that revoking a token marks it revoked."""
 
         subject = clerk.users.create(email_address=["subject@example.test"])
-        issued = clerk.actor_tokens.create(request={"user_id": subject.id, "actor": {"sub": "user_actor"}})
+        issued = clerk.actor_tokens.create(
+            request=CreateActorTokenRequestBody(
+                user_id=subject.id, actor=CreateActorTokenActor(sub="user_actor")
+            )
+        )
 
         revoked = await clerk.actor_tokens.revoke_async(actor_token_id=issued.id)
 
@@ -38,7 +50,11 @@ class TestActorTokens:
         """Test that a token for a user the mock does not hold is refused with Clerk's not-found status."""
 
         with pytest.raises(SDKError) as error:
-            clerk.actor_tokens.create(request={"user_id": "user_missing", "actor": {"sub": "user_actor"}})
+            clerk.actor_tokens.create(
+                request=CreateActorTokenRequestBody(
+                    user_id="user_missing", actor=CreateActorTokenActor(sub="user_actor")
+                )
+            )
 
         assert error.value.status_code == HTTPStatus.NOT_FOUND
 
@@ -46,7 +62,11 @@ class TestActorTokens:
         """Test that a reset client cannot revoke a token issued before it."""
 
         subject = clerk.users.create(email_address=["subject@example.test"])
-        issued = clerk.actor_tokens.create(request={"user_id": subject.id, "actor": {"sub": "user_actor"}})
+        issued = clerk.actor_tokens.create(
+            request=CreateActorTokenRequestBody(
+                user_id=subject.id, actor=CreateActorTokenActor(sub="user_actor")
+            )
+        )
 
         mock_clerk.actor_tokens.reset()
 

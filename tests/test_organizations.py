@@ -56,14 +56,14 @@ class TestOrganizationCreate:
         """Test that create generates an organization id and stores Clerk-style fields."""
 
         org = clerk.organizations.create(
-            request={
-                "name": "Created Org",
-                "created_by": "user_creator",
-                "slug": "created-org",
-                "public_metadata": {"team": "platform"},
-                "private_metadata": {"from_test": "e2e"},
-                "max_allowed_memberships": 25,
-            }
+            request=models.CreateOrganizationRequestBody(
+                name="Created Org",
+                created_by="user_creator",
+                slug="created-org",
+                public_metadata={"team": "platform"},
+                private_metadata={"from_test": "e2e"},
+                max_allowed_memberships=25,
+            )
         )
 
         assert org.id.startswith("org_")
@@ -79,10 +79,9 @@ class TestOrganizationCreate:
         """Test that create stores a provided created_at timestamp."""
 
         org = clerk.organizations.create(
-            request={
-                "name": "Created Org",
-                "created_at": "2026-03-12T00:00:00Z",
-            }
+            request=models.CreateOrganizationRequestBody(
+                name="Created Org", created_at="2026-03-12T00:00:00Z"
+            )
         )
 
         stored = clerk.organizations.get(organization_id=org.id)
@@ -106,13 +105,13 @@ class TestOrganizationCreate:
         """Test that create_async accepts the Clerk-style request payload used in app tests."""
 
         org = await clerk.organizations.create_async(
-            request={
-                "name": "Async Org",
-                "created_by": "user_async_creator",
-                "slug": "async-org",
-                "public_metadata": {"team": "backend"},
-                "private_metadata": {"from_test": "e2e"},
-            }
+            request=models.CreateOrganizationRequestBody(
+                name="Async Org",
+                created_by="user_async_creator",
+                slug="async-org",
+                public_metadata={"team": "backend"},
+                private_metadata={"from_test": "e2e"},
+            )
         )
 
         stored = clerk.organizations.get(organization_id=org.id)
@@ -130,15 +129,15 @@ class TestOrganizationCreate:
         """Test that create_async accepts the full supported request payload."""
 
         org = await clerk.organizations.create_async(
-            request={
-                "name": "Request Org",
-                "created_by": "user_request_creator",
-                "slug": "request-org",
-                "public_metadata": {"team": "platform"},
-                "private_metadata": {"source": "object"},
-                "max_allowed_memberships": 10,
-                "created_at": "2026-03-12T00:00:00Z",
-            }
+            request=models.CreateOrganizationRequestBody(
+                name="Request Org",
+                created_by="user_request_creator",
+                slug="request-org",
+                public_metadata={"team": "platform"},
+                private_metadata={"source": "object"},
+                max_allowed_memberships=10,
+                created_at="2026-03-12T00:00:00Z",
+            )
         )
 
         stored = clerk.organizations.get(organization_id=org.id)

@@ -56,7 +56,7 @@ class TestRoutes:
         sdk = mock_clerk.sdk()
 
         sdk.users.update(user_id=clerk_seed.user_id, first_name="Updated")
-        users = sdk.users.list(request={"email_address": [SEED_EMAIL]})
+        users = sdk.users.list(request=models.GetUserListRequest(email_address=[SEED_EMAIL]))
 
         assert [user.id for user in users] == [clerk_seed.user_id]
         assert users[0].first_name == "Updated"

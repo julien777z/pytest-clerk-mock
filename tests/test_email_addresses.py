@@ -52,7 +52,7 @@ class TestEmailAddresses:
 
         with pytest.raises(ClerkErrors):
             clerk.email_addresses.create(
-                request={"user_id": second.id, "email_address": "taken@example.test"}
+                request=CreateEmailAddressRequestBody(user_id=second.id, email_address="taken@example.test")
             )
 
     def test_unknown_address_is_not_found(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:

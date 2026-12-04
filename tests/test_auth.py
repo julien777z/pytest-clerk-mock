@@ -4,7 +4,7 @@ import httpx
 import jwt
 import pytest
 from clerk_backend_api import Clerk
-from clerk_backend_api.models import ClerkErrors, GetUserListRequest
+from clerk_backend_api.models import ClerkErrors, CreateOrganizationRequestBody, GetUserListRequest
 from clerk_backend_api.security import authenticate_request
 from clerk_backend_api.security.types import (
     AuthenticateRequestOptions,
@@ -39,7 +39,9 @@ class TestSessionTokens:
     ) -> None:
         """Test that an impersonated identity's token names the actor and the stored organization's slug."""
 
-        organization = clerk.organizations.create(request={"name": "Acme", "slug": "acme"})
+        organization = clerk.organizations.create(
+            request=CreateOrganizationRequestBody(name="Acme", slug="acme")
+        )
 
         mock_clerk.configure_auth("user_custom", organization.id, "org:member", actor="user_actor")
 
