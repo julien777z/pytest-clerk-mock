@@ -1,10 +1,11 @@
 from datetime import datetime
 from enum import Enum
-from typing import Final
+from typing import Annotated, Final
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 DEFAULT_ORG_ROLE: Final[str] = "org:admin"
+ORGANIZATION_ROLE_PREFIX: Final[str] = "org:"
 
 
 class MockClerkUser(Enum):
@@ -27,11 +28,17 @@ class AuthIdentity(BaseModel):
     actor: str | None = None
 
 
+def strip_organization_role_prefix(role: str) -> str:
+    """Return an organization role without its prefix, as Clerk v2 session tokens carry it."""
+
+    return role.removeprefix(ORGANIZATION_ROLE_PREFIX)
+
+
 class SessionTokenOrganization(BaseModel):
     """The `o` claim of a Clerk v2 session token."""
 
     id: str
-    rol: str
+    rol: Annotated[str, AfterValidator(strip_organization_role_prefix)]
     slg: str | None = None
 
 

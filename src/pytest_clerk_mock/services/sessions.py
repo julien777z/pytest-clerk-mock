@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Final, List, Mapping
 from clerk_backend_api import models
 from clerk_backend_api.types import UNSET, OptionalNullable
 
+from pytest_clerk_mock.models.auth import SessionTokenOrganization
 from pytest_clerk_mock.models.errors import ClerkErrorCode
 from pytest_clerk_mock.services.organization_memberships import MockOrganizationMembershipsClient
 from pytest_clerk_mock.tokens import (
@@ -87,24 +88,21 @@ class MockSessionsClient:
             )
 
         organization_id = session.last_active_organization_id
-        org_role = None
-        org_slug = None
+        organization = None
 
         if organization_id is not None:
             membership = self._organization_memberships.get(
                 organization_id=organization_id, user_id=session.user_id
             )
-
-            org_role = membership.role
-            org_slug = membership.organization.slug
+            organization = SessionTokenOrganization(
+                id=organization_id, rol=membership.role, slg=membership.organization.slug
+            )
 
         lifetime = resolve_optional_nullable(expires_in_seconds)
         claims = build_session_token_claims(
             user_id=session.user_id,
             session_id=session.id,
-            org_id=organization_id,
-            org_role=org_role,
-            org_slug=org_slug,
+            organization=organization,
             actor=None,
             expires_in=SESSION_TOKEN_LIFETIME if lifetime is None else timedelta(seconds=lifetime),
         )

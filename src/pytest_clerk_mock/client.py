@@ -12,7 +12,12 @@ from clerk_backend_api.types import UNSET
 from clerk_backend_api.types.basemodel import Unset
 from clerk_backend_api.utils import RetryConfig
 
-from pytest_clerk_mock.models.auth import DEFAULT_ORG_ROLE, AuthIdentity, MockClerkUser
+from pytest_clerk_mock.models.auth import (
+    DEFAULT_ORG_ROLE,
+    AuthIdentity,
+    MockClerkUser,
+    SessionTokenOrganization,
+)
 from pytest_clerk_mock.models.transport import ClerkConnectionFault, ClerkErrorFault, ClerkFault
 from pytest_clerk_mock.services.actor_tokens import MockActorTokensClient
 from pytest_clerk_mock.services.email_addresses import MockEmailAddressesClient
@@ -228,14 +233,20 @@ class MockClerkClient:
             raise ValueError(NO_SIGNED_IN_USER_MESSAGE)
 
         resolved_org_id = self.identity.org_id if isinstance(org_id, Unset) else org_id
-        organization = None if resolved_org_id is None else self._organizations.find(resolved_org_id)
+        organization = None
+
+        if resolved_org_id is not None:
+            stored_organization = self._organizations.find(resolved_org_id)
+            organization = SessionTokenOrganization(
+                id=resolved_org_id,
+                rol=self.identity.org_role if isinstance(org_role, Unset) else org_role,
+                slg=None if stored_organization is None else stored_organization.slug,
+            )
 
         claims = build_session_token_claims(
             user_id=resolved_user_id,
             session_id=session_id or generate_clerk_id("sess"),
-            org_id=resolved_org_id,
-            org_role=self.identity.org_role if isinstance(org_role, Unset) else org_role,
-            org_slug=None if organization is None else organization.slug,
+            organization=organization,
             actor=self.identity.actor if isinstance(actor, Unset) else actor,
             expires_in=expires_in,
         )

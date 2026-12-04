@@ -30,7 +30,6 @@ SESSION_TOKEN_AUTHORIZED_PARTY: Final[str] = "http://localhost:3000"
 SESSION_TOKEN_LIFETIME: Final[timedelta] = timedelta(seconds=60)
 RSA_PUBLIC_EXPONENT: Final[int] = 65537
 RSA_KEY_SIZE: Final[int] = 2048
-ORGANIZATION_ROLE_PREFIX: Final[str] = "org:"
 BEARER_TEMPLATE: Final[str] = "Bearer {token}"
 SIGN_IN_TICKET_ALGORITHM: Final[str] = "HS256"
 SIGN_IN_TICKET_SECRET_BYTES: Final[int] = 32
@@ -71,22 +70,13 @@ def build_session_token_claims(
     *,
     user_id: str,
     session_id: str,
-    org_id: str | None,
-    org_role: str | None,
-    org_slug: str | None,
+    organization: SessionTokenOrganization | None,
     actor: str | None,
     expires_in: timedelta,
 ) -> SessionTokenClaims:
     """Build the claims of a session token issued now."""
 
     issued_at = datetime.now(UTC)
-    organization = (
-        None
-        if org_id is None or org_role is None
-        else SessionTokenOrganization(
-            id=org_id, rol=org_role.removeprefix(ORGANIZATION_ROLE_PREFIX), slg=org_slug
-        )
-    )
 
     return SessionTokenClaims(
         sub=user_id,
