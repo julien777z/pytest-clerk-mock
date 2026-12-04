@@ -12,7 +12,6 @@ from email.policy import HTTP
 from http import HTTPStatus
 from types import UnionType
 from typing import TYPE_CHECKING, Final, Union, get_args, get_origin, get_type_hints
-from urllib.parse import unquote
 
 import httpx
 from clerk_backend_api import models, utils
@@ -292,7 +291,7 @@ def parse_request_model(
             continue
 
         if field_metadata.path:
-            data[key] = unquote(match[key])
+            data[key] = match[key]
         elif field_metadata.query and key in request.url.params:
             values = request.url.params.get_list(key)
             data[key] = values if is_list_annotation(field_info.annotation) else values[0]

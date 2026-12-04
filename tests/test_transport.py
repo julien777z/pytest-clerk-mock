@@ -65,6 +65,13 @@ class TestRoutes:
         assert [user.id for user in users] == [clerk_seed.user_id]
         assert users[0].first_name == "Updated"
 
+    def test_path_is_percent_decoded_once(self, mock_clerk: MockClerkClient) -> None:
+        """Test that an ID holding a literal `%41` is read back from its once-escaped path."""
+
+        user = mock_clerk.users.add("user_%41")
+
+        assert mock_clerk.sdk().users.get(user_id="user_%2541").id == user.id
+
     async def test_route_serves_default_clients(
         self, mock_clerk: MockClerkClient, clerk_seed: ClerkSeed, httpx_mock: HTTPXMock
     ) -> None:
