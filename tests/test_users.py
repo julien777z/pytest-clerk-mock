@@ -569,12 +569,15 @@ class TestUserUpdate:
     def test_reset_client_trust_needs_password_sign_out(
         self, mock_clerk: MockClerkClient, clerk: Clerk
     ) -> None:
-        """Resetting client trust is refused unless a new password signs out other sessions."""
+        """Test that resetting client trust needs a new password that signs out the user's sessions."""
 
         user = clerk.users.create(email_address=["trust@example.test"])
+        session = clerk.sessions.create(request=CreateSessionRequestBody(user_id=user.id))
 
         with pytest.raises(ClerkErrors) as exc_info:
             clerk.users.update(user_id=user.id, reset_client_trust=True)
+
+        unchanged = clerk.sessions.get(session_id=session.id).status
 
         reset = clerk.users.update(
             user_id=user.id,
@@ -584,7 +587,33 @@ class TestUserUpdate:
         )
 
         assert exc_info.value.raw_response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+        assert unchanged is Status.ACTIVE
         assert reset.password_enabled is True
+        assert clerk.sessions.get(session_id=session.id).status is Status.REVOKED
+
+    @pytest.mark.parametrize(
+        ("operation", "arguments"),
+        [
+            ("update", {"password": "new-password-1", "sign_out_of_other_sessions": True}),
+            ("remove_password", {"sign_out_of_other_sessions": True}),
+            ("set_password_compromised", {"revoke_all_sessions": True}),
+        ],
+    )
+    def test_password_changes_can_revoke_active_sessions(
+        self, mock_clerk: MockClerkClient, clerk: Clerk, operation: str, arguments: dict[str, object]
+    ) -> None:
+        """Test that a password change asked to sign out revokes active sessions and leaves ended ones."""
+
+        user = clerk.users.create(email_address=["signout@example.test"], password="old-password-1")
+        active = clerk.sessions.create(request=CreateSessionRequestBody(user_id=user.id))
+        ended = clerk.sessions.create(request=CreateSessionRequestBody(user_id=user.id))
+
+        mock_clerk.sessions.set_status(ended.id, Status.ENDED)
+
+        getattr(clerk.users, operation)(user_id=user.id, **arguments)
+
+        assert clerk.sessions.get(session_id=active.id).status is Status.REVOKED
+        assert clerk.sessions.get(session_id=ended.id).status is Status.ENDED
 
     def test_update_user_not_found(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """Update nonexistent user raises ClerkErrors."""

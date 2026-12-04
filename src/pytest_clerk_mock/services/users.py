@@ -646,7 +646,12 @@ class MockUsersClient:
         if resolve_optional_nullable(password) is not None:
             update_data["password_enabled"] = True
 
-        return self._update_user(user_id, **update_data)
+        updated = self._update_user(user_id, **update_data)
+
+        if resolve_optional_nullable(sign_out_of_other_sessions):
+            self.sessions.end_user_sessions(user_id, models.Status.REVOKED)
+
+        return updated
 
     def delete(
         self,
@@ -681,9 +686,6 @@ class MockUsersClient:
         refusals = {
             "user_banned": user.banned,
             "from_user_banned": from_user.banned,
-            "user_directory_managed": user.directory is not None,
-            "from_user_directory_managed": from_user.directory is not None,
-            "from_user_enterprise_account": bool(from_user.enterprise_accounts or from_user.saml_accounts),
             "same_user": user_id == from_user_id,
         }
 
@@ -1135,9 +1137,12 @@ class MockUsersClient:
     ) -> models.User:
         """Remove a user's password."""
 
-        _ = sign_out_of_other_sessions
+        updated = self._update_user(user_id, password_enabled=False)
 
-        return self._update_user(user_id, password_enabled=False)
+        if sign_out_of_other_sessions:
+            self.sessions.end_user_sessions(user_id, models.Status.REVOKED)
+
+        return updated
 
     def revoke_trusted_device(
         self,
@@ -1242,9 +1247,12 @@ class MockUsersClient:
     ) -> models.User:
         """Mark a user's password as compromised."""
 
-        _ = revoke_all_sessions
+        user = self.get_user_or_error(user_id)
 
-        return self.get_user_or_error(user_id)
+        if resolve_optional_nullable(revoke_all_sessions):
+            self.sessions.end_user_sessions(user_id, models.Status.REVOKED)
+
+        return user
 
     def unset_password_compromised(
         self,

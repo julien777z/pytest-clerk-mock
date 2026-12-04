@@ -83,9 +83,13 @@ class MockSessionsClient:
         return updated
 
     def end_user_sessions(self, user_id: str, status: models.Status) -> None:
-        """Move every session a user holds to an ended status."""
+        """Move every active or pending session a user holds to an ended status."""
 
-        for session in [session for session in self._sessions.values() if session.user_id == user_id]:
+        for session in [
+            session
+            for session in self._sessions.values()
+            if session.user_id == user_id and session.status in UPDATABLE_SESSION_STATUSES
+        ]:
             self.set_status(session.id, status)
 
     def issue_token(self, session_id: str, expires_in_seconds: OptionalNullable[int] = UNSET) -> str:
