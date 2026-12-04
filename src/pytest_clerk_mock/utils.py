@@ -1,13 +1,11 @@
 import re
 import secrets
-from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
-from typing import Any, Final, Generator, TypeVar
-from unittest.mock import MagicMock, patch
+from typing import Any, Final, TypeVar
 
 import httpx
-from clerk_backend_api import SDKError, models
+from clerk_backend_api import models
 from clerk_backend_api.models import ClerkErrors
 from clerk_backend_api.models.clerkerror import ClerkError
 from clerk_backend_api.models.clerkerrors import ClerkErrorsData
@@ -15,32 +13,17 @@ from clerk_backend_api.models.commercecreditbalanceresponse import Balance
 from clerk_backend_api.types import UNSET, OptionalNullable
 
 from pytest_clerk_mock.models.errors import ClerkErrorCode
-from pytest_clerk_mock.models.user import MockClerkUserResponse
 
-DEFAULT_ERROR_TEXT: Final[str] = "Mock error"
 RFC3339_TIMESTAMP_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})"
 )
 
+SIGN_IN_TICKET_URL: Final[str] = "https://accounts.example.test/sign-in?__clerk_ticket={token}"
+NOT_FOUND_RESPONSE_TEMPLATE: Final[str] = "{resource} not found."
+NOT_FOUND_MESSAGE_TEMPLATE: Final[str] = "{resource} not found: {identifier}"
 UNIX_EPOCH: Final[datetime] = datetime(1970, 1, 1, tzinfo=UTC)
 
 RequestValueT = TypeVar("RequestValueT")
-
-
-class MockClerkUserListResponse:
-    """Mock response from Clerk users.list_async."""
-
-    def __init__(self, data: list[MockClerkUserResponse]):
-        self.data = data
-
-    def __getitem__(self, index: int) -> MockClerkUserResponse:
-        return self.data[index]
-
-    def __len__(self) -> int:
-        return len(self.data)
-
-    def __bool__(self) -> bool:
-        return len(self.data) > 0
 
 
 def generate_clerk_id(prefix: str | None = None) -> str:
@@ -61,6 +44,7 @@ def create_clerk_error(
     message: str,
     response_text: str,
     body: str | None = None,
+    meta: dict[str, object] | None = None,
 ) -> ClerkErrors:
     """Create a ClerkErrors exception with one error payload."""
 
@@ -73,6 +57,7 @@ def create_clerk_error(
                     code=code,
                     message=message,
                     long_message=message,
+                    meta=meta,
                 )
             ]
         ),
@@ -81,28 +66,21 @@ def create_clerk_error(
     )
 
 
-def create_clerk_errors(data: object | None = None) -> ClerkErrors:
-    """Create a ClerkErrors exception for tests."""
-
-    if data is not None:
-        mock_response = MagicMock(spec=httpx.Response)
-        mock_response.status_code = HTTPStatus.BAD_REQUEST
-        mock_response.text = DEFAULT_ERROR_TEXT
-        mock_response.headers = httpx.Headers({})
-        return ClerkErrors(data=data, raw_response=mock_response, body=DEFAULT_ERROR_TEXT)
+def create_clerk_not_found_error(*, resource: str, identifier: str) -> ClerkErrors:
+    """Create the ClerkErrors exception Clerk returns for a resource it does not hold."""
 
     return create_clerk_error(
-        status_code=HTTPStatus.BAD_REQUEST,
-        code=ClerkErrorCode.MOCK_ERROR,
-        message=DEFAULT_ERROR_TEXT,
-        response_text=DEFAULT_ERROR_TEXT,
+        status_code=HTTPStatus.NOT_FOUND,
+        code=ClerkErrorCode.RESOURCE_NOT_FOUND,
+        message=NOT_FOUND_MESSAGE_TEMPLATE.format(resource=resource, identifier=identifier),
+        response_text=NOT_FOUND_RESPONSE_TEMPLATE.format(resource=resource),
     )
 
 
-def build_http_response() -> httpx.Response:
-    """Build a generic successful HTTP response for low-level SDK hooks."""
+def clerk_milliseconds(moment: datetime) -> int:
+    """Return a moment as Clerk's millisecond timestamp."""
 
-    return httpx.Response(status_code=HTTPStatus.OK, json={})
+    return int(moment.timestamp() * 1000)
 
 
 def build_commerce_subscription(*, payer_id: str) -> models.CommerceSubscription:
@@ -152,8 +130,12 @@ def build_commerce_credit_ledger_response(
         object="commerce_credit_ledger",
         id=generate_clerk_id("credit"),
         payer_id=payer_id,
-        amount=amount,
-        currency=currency,
+        amount=models.CommerceMoneyResponse(
+            amount=amount,
+            amount_formatted=f"{amount / 100:.2f}",
+            currency=currency,
+            currency_symbol="$",
+        ),
         source_type="adjustment",
         source_id=generate_clerk_id("src"),
         created_at=datetime.now(UTC),
@@ -226,58 +208,3 @@ def get_request_value(request: object, key: str, default: Any = None) -> Any:
         return request.model_dump(mode="python").get(key, default)
 
     return getattr(request, key, default)
-
-
-@contextmanager
-def mock_clerk_user_creation(
-    patch_target: str,
-    clerk_user_id: str = "user_clerk_mock_123",
-) -> Generator[MagicMock, None, None]:
-    """Mock the Clerk user creation API."""
-
-    with patch(patch_target) as mock_create:
-        mock_create.return_value = MockClerkUserResponse(id=clerk_user_id)
-        yield mock_create
-
-
-@contextmanager
-def mock_clerk_user_creation_failure(
-    patch_target: str,
-    error_message: str = "Clerk API error",
-) -> Generator[MagicMock, None, None]:
-    """Mock the Clerk user creation API to raise an SDK error."""
-
-    mock_response = MagicMock()
-    mock_response.status_code = 500
-    mock_response.text = error_message
-    mock_response.headers = {}
-
-    with patch(patch_target) as mock_create:
-        mock_create.side_effect = SDKError(error_message, mock_response)
-        yield mock_create
-
-
-@contextmanager
-def mock_clerk_user_exists(
-    create_patch_target: str,
-    list_patch_target: str,
-    existing_clerk_user_id: str = "user_clerk_existing_123",
-) -> Generator[tuple[MagicMock, MagicMock], None, None]:
-    """Mock Clerk user creation to simulate an existing-email conflict."""
-
-    email_exists_error = create_clerk_error(
-        status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
-        code=ClerkErrorCode.EMAIL_EXISTS,
-        message="That email address is taken. Please try another.",
-        response_text="That email address is taken.",
-    )
-
-    with (
-        patch(create_patch_target) as mock_create,
-        patch(list_patch_target) as mock_list,
-    ):
-        mock_create.side_effect = email_exists_error
-        mock_list.return_value = MockClerkUserListResponse(
-            data=[MockClerkUserResponse(id=existing_clerk_user_id)]
-        )
-        yield mock_create, mock_list

@@ -1,224 +1,193 @@
+from datetime import timedelta
+
+import httpx
+import jwt
 import pytest
-from clerk_backend_api.models import ClerkErrors, GetUserListRequest
-
-from pytest_clerk_mock import (
-    MockAuthResult,
-    MockClerkClient,
-    MockClerkUser,
-    mock_clerk_backend,
+from clerk_backend_api import Clerk
+from clerk_backend_api.models import ClerkErrors, CreateOrganizationRequestBody, GetUserListRequest
+from clerk_backend_api.security import authenticate_request
+from clerk_backend_api.security.types import (
+    AuthenticateRequestOptions,
+    AuthErrorReason,
+    TokenVerificationErrorReason,
 )
+from cryptography.hazmat.primitives.asymmetric import rsa
+from pytest_httpx import HTTPXMock
+
+from pytest_clerk_mock import SESSION_TOKEN_AUTHORIZED_PARTY, AuthIdentity, MockClerkClient, MockClerkUser
+from pytest_clerk_mock.models.auth import SessionTokenClaims
 from pytest_clerk_mock.models.errors import ClerkErrorCode
+from pytest_clerk_mock.tokens import SESSION_TOKEN_LIFETIME, session_signing_key, sign_session_token
+from tests.fixtures.auth import FOREIGN_SIGNING_KEY, Authenticate
 
 
-class TestAuthenticateRequest:
-    """Tests for authenticate_request method."""
+class TestSessionTokens:
+    """Test that the mock's session tokens pass the real Clerk verifier."""
 
-    def test_default_user_is_authenticated(self, mock_clerk: MockClerkClient) -> None:
-        """Default configuration returns authenticated user."""
+    def test_default_identity_is_signed_in(self, authenticate: Authenticate) -> None:
+        """Test that the default identity's token verifies with its user and organization."""
 
-        result = mock_clerk.authenticate_request(request=None)
+        state = authenticate()
 
-        assert result.is_signed_in is True
-        assert result.payload["sub"] == "user_test_owner"
-        assert result.payload["org_id"] == "org_test_123"
-        assert result.payload["org_role"] == "org:admin"
+        assert state.is_signed_in is True
+        assert state.payload["sub"] == "user_test_owner"
+        assert state.payload["org_id"] == "org_test_123"
+        assert state.payload["org_role"] == "admin"
 
-    def test_configure_auth_changes_result(self, mock_clerk: MockClerkClient) -> None:
-        """configure_auth updates the authentication state."""
+    def test_token_carries_actor_and_organization_slug(
+        self, mock_clerk: MockClerkClient, clerk: Clerk, authenticate: Authenticate
+    ) -> None:
+        """Test that an impersonated identity's token names the actor and the stored organization's slug."""
 
-        mock_clerk.configure_auth("user_custom", "org_custom", "org:member")
+        organization = clerk.organizations.create(
+            request=CreateOrganizationRequestBody(name="Acme", slug="acme")
+        )
 
-        result = mock_clerk.authenticate_request(request=None)
+        mock_clerk.configure_auth("user_custom", organization.id, "org:member", actor="user_actor")
 
-        assert result.is_signed_in is True
-        assert result.payload["sub"] == "user_custom"
-        assert result.payload["org_id"] == "org_custom"
-        assert result.payload["org_role"] == "org:member"
+        state = authenticate()
 
-    def test_configure_auth_unauthenticated(self, mock_clerk: MockClerkClient) -> None:
-        """Setting user_id to None makes user unauthenticated."""
+        assert state.payload["act"] == {"sub": "user_actor"}
+        assert state.payload["o"] == {"id": organization.id, "rol": "member", "slg": "acme"}
+        assert state.payload["v"] == 2
+
+    def test_token_without_organization_has_no_org_claim(
+        self, mock_clerk: MockClerkClient, authenticate: Authenticate
+    ) -> None:
+        """Test that a user outside any organization gets no organization claim."""
+
+        mock_clerk.configure_auth("user_custom")
+
+        state = authenticate()
+
+        assert state.is_signed_in is True
+        assert "o" not in state.payload
+        assert "act" not in state.payload
+
+    @pytest.mark.parametrize(
+        ("signing_key", "expires_in", "reason"),
+        (
+            (session_signing_key(), timedelta(minutes=-1), TokenVerificationErrorReason.TOKEN_EXPIRED),
+            (
+                FOREIGN_SIGNING_KEY,
+                SESSION_TOKEN_LIFETIME,
+                TokenVerificationErrorReason.TOKEN_INVALID_SIGNATURE,
+            ),
+        ),
+        ids=("expired", "foreign_key"),
+    )
+    def test_invalid_token_is_signed_out(
+        self,
+        mock_clerk: MockClerkClient,
+        signing_key: rsa.RSAPrivateKey,
+        expires_in: timedelta,
+        reason: TokenVerificationErrorReason,
+    ) -> None:
+        """Test that the real verifier refuses an expired or foreign-signed token."""
+
+        claims = jwt.decode(
+            mock_clerk.session_token(expires_in=expires_in), options={"verify_signature": False}
+        )
+
+        token = sign_session_token(SessionTokenClaims.model_validate(claims), signing_key)
+        request = httpx.Request(
+            "GET", SESSION_TOKEN_AUTHORIZED_PARTY, headers={"Authorization": f"Bearer {token}"}
+        )
+
+        state = authenticate_request(request, AuthenticateRequestOptions(jwt_key=mock_clerk.jwt_public_key))
+
+        assert state.is_signed_in is False
+        assert state.reason is reason
+
+    def test_session_token_needs_a_user(self, mock_clerk: MockClerkClient) -> None:
+        """Test that no token is issued while nobody is signed in."""
 
         mock_clerk.configure_auth(None)
 
-        result = mock_clerk.authenticate_request(request=None)
+        with pytest.raises(ValueError):
+            mock_clerk.session_token()
 
-        assert result.is_signed_in is False
-        assert result.payload == {}
+    def test_jwks_route_verifies_tokens(self, mock_clerk: MockClerkClient, httpx_mock: HTTPXMock) -> None:
+        """Test that the verifier fetching the JWKS through pytest-httpx accepts the mock's tokens."""
 
-    def test_configure_auth_from_user_enum(self, mock_clerk: MockClerkClient) -> None:
-        """configure_auth_from_user accepts MockClerkUser enum."""
+        mock_clerk.route(httpx_mock)
 
-        mock_clerk.configure_auth_from_user(MockClerkUser.TEAM_MEMBER, "org_456")
+        request = httpx.Request(
+            "GET",
+            SESSION_TOKEN_AUTHORIZED_PARTY,
+            headers={"Authorization": f"Bearer {mock_clerk.session_token()}"},
+        )
 
-        result = mock_clerk.authenticate_request(request=None)
+        state = authenticate_request(request, AuthenticateRequestOptions(secret_key="sk_test_mock"))
 
-        assert result.is_signed_in is True
-        assert result.payload["sub"] == "user_test_member"
-        assert result.payload["org_id"] == "org_456"
-
-    def test_configure_auth_from_user_unauthenticated(self, mock_clerk: MockClerkClient) -> None:
-        """MockClerkUser.UNAUTHENTICATED sets user as not signed in."""
-
-        mock_clerk.configure_auth_from_user(MockClerkUser.UNAUTHENTICATED)
-
-        result = mock_clerk.authenticate_request(request=None)
-
-        assert result.is_signed_in is False
+        assert state.is_signed_in is True
+        assert mock_clerk.requests[-1].url.path == "/v1/jwks"
 
 
-class TestAsUserContextManager:
-    """Tests for as_user context manager."""
+class TestConfigureAuth:
+    """Test that the configured identity decides who the tokens sign in."""
 
-    def test_as_user_temporarily_changes_auth(self, mock_clerk: MockClerkClient) -> None:
-        """as_user temporarily switches the authenticated user."""
+    def test_configure_auth_changes_identity(
+        self, mock_clerk: MockClerkClient, authenticate: Authenticate
+    ) -> None:
+        """Test that configure_auth changes the signed-in user, organization and role."""
 
-        original_result = mock_clerk.authenticate_request(request=None)
-        assert original_result.payload["sub"] == "user_test_owner"
+        mock_clerk.configure_auth("user_custom", "org_custom", "org:member")
 
-        with mock_clerk.as_user("user_temp", "org_temp"):
-            temp_result = mock_clerk.authenticate_request(request=None)
-            assert temp_result.payload["sub"] == "user_temp"
-            assert temp_result.payload["org_id"] == "org_temp"
+        state = authenticate()
 
-        restored_result = mock_clerk.authenticate_request(request=None)
-        assert restored_result.payload["sub"] == "user_test_owner"
+        assert state.payload["sub"] == "user_custom"
+        assert state.payload["org_id"] == "org_custom"
+        assert state.payload["org_role"] == "member"
 
-    def test_as_user_restores_on_exception(self, mock_clerk: MockClerkClient) -> None:
-        """as_user restores state even when exception is raised."""
+    @pytest.mark.parametrize("user", (MockClerkUser.TEAM_MEMBER, MockClerkUser.UNAUTHENTICATED))
+    def test_configure_auth_from_user(
+        self, mock_clerk: MockClerkClient, authenticate: Authenticate, user: MockClerkUser
+    ) -> None:
+        """Test that a predefined user signs in as itself, or not at all when unauthenticated."""
 
-        original_result = mock_clerk.authenticate_request(request=None)
-        original_user = original_result.payload["sub"]
+        mock_clerk.configure_auth_from_user(user, "org_456")
+
+        state = authenticate()
+
+        assert state.is_signed_in is (user.value is not None)
+        assert state.payload is None or state.payload["sub"] == user.value
+
+    def test_as_user_restores_identity(self, mock_clerk: MockClerkClient, authenticate: Authenticate) -> None:
+        """Test that as_user switches the identity and restores it afterwards, even on error."""
 
         with pytest.raises(ValueError):
-            with mock_clerk.as_user("user_temp"):
-                raise ValueError("Test exception")
+            with mock_clerk.as_user("user_temp", "org_temp"):
+                assert authenticate().payload["sub"] == "user_temp"
 
-        restored_result = mock_clerk.authenticate_request(request=None)
-        assert restored_result.payload["sub"] == original_user
+                raise ValueError("leave the block")
 
-    def test_as_user_unauthenticated(self, mock_clerk: MockClerkClient) -> None:
-        """as_user with None user_id simulates unauthenticated."""
+        assert authenticate().payload["sub"] == "user_test_owner"
 
-        with mock_clerk.as_user(None):
-            result = mock_clerk.authenticate_request(request=None)
-            assert result.is_signed_in is False
+    def test_as_clerk_user_signs_out(self, mock_clerk: MockClerkClient, authenticate: Authenticate) -> None:
+        """Test that switching to the unauthenticated user sends no token."""
 
-    def test_as_clerk_user_with_enum(self, mock_clerk: MockClerkClient) -> None:
-        """as_clerk_user accepts MockClerkUser enum."""
+        with mock_clerk.as_clerk_user(MockClerkUser.UNAUTHENTICATED):
+            state = authenticate()
 
-        with mock_clerk.as_clerk_user(MockClerkUser.GUEST, "org_123"):
-            result = mock_clerk.authenticate_request(request=None)
-            assert result.payload["sub"] == "user_test_guest"
-            assert result.payload["org_id"] == "org_123"
+        assert state.is_signed_in is False
+        assert state.reason is AuthErrorReason.SESSION_TOKEN_MISSING
 
 
-class TestOrganizationMemberships:
-    """Tests for organization membership functionality."""
+class TestCreateMockClerkFixture:
+    """Tests for fixtures built by create_mock_clerk_fixture."""
 
-    def test_add_organization_membership(self, mock_clerk: MockClerkClient) -> None:
-        """add_organization_membership creates a membership."""
+    def test_custom_defaults_configure_auth(self, custom_defaults_clerk: MockClerkClient) -> None:
+        """A fixture built with custom defaults starts as the configured identity."""
 
-        membership = mock_clerk.add_organization_membership(
-            user_id="user_123",
-            org_id="org_456",
-            role="org:admin",
-            org_name="Test Org",
+        assert custom_defaults_clerk.identity == AuthIdentity(
+            user_id="custom_user", org_id="custom_org", org_role="org:custom"
         )
 
-        assert membership.id.startswith("orgmem_")
-        assert membership.role == "org:admin"
-        assert membership.organization is not None
-        assert membership.organization.id == "org_456"
-        assert membership.organization.name == "Test Org"
+    def test_no_default_user_is_unauthenticated(self, unauthenticated_clerk: MockClerkClient) -> None:
+        """A fixture built without a default user starts unauthenticated."""
 
-    async def test_get_organization_memberships_async(self, mock_clerk: MockClerkClient) -> None:
-        """get_organization_memberships_async returns configured memberships."""
-
-        mock_clerk.add_organization_membership(
-            user_id="user_123",
-            org_id="org_456",
-            role="org:admin",
-        )
-        mock_clerk.add_organization_membership(
-            user_id="user_123",
-            org_id="org_789",
-            role="org:member",
-        )
-
-        memberships = await mock_clerk._get_organization_memberships_async("user_123")
-
-        assert len(memberships.data) == 2
-        assert memberships.data[0].organization.id == "org_456"
-        assert memberships.data[1].organization.id == "org_789"
-
-    async def test_get_organization_memberships_empty(self, mock_clerk: MockClerkClient) -> None:
-        """get_organization_memberships_async returns empty for unknown user."""
-
-        memberships = await mock_clerk._get_organization_memberships_async("user_unknown")
-
-        assert len(memberships.data) == 0
-        assert memberships.total_count == 0
-
-
-class TestMockClerkBackendContextManager:
-    """Tests for mock_clerk_backend context manager."""
-
-    def test_mock_clerk_backend_default(self) -> None:
-        """mock_clerk_backend works with defaults."""
-
-        with mock_clerk_backend() as client:
-            result = client.authenticate_request(request=None)
-
-            assert result.is_signed_in is True
-            assert result.payload["sub"] == "user_test_owner"
-
-    def test_mock_clerk_backend_custom_defaults(self) -> None:
-        """mock_clerk_backend accepts custom default configuration."""
-
-        with mock_clerk_backend(
-            default_user_id="custom_user",
-            default_org_id="custom_org",
-            default_org_role="org:custom",
-        ) as client:
-            result = client.authenticate_request(request=None)
-
-            assert result.payload["sub"] == "custom_user"
-            assert result.payload["org_id"] == "custom_org"
-            assert result.payload["org_role"] == "org:custom"
-
-    def test_mock_clerk_backend_unauthenticated_default(self) -> None:
-        """mock_clerk_backend can default to unauthenticated."""
-
-        with mock_clerk_backend(default_user_id=None) as client:
-            result = client.authenticate_request(request=None)
-
-            assert result.is_signed_in is False
-
-
-class TestMockAuthResult:
-    """Tests for MockAuthResult model."""
-
-    def test_signed_in_factory(self) -> None:
-        """signed_in creates authenticated result."""
-
-        result = MockAuthResult.signed_in(
-            user_id="user_123",
-            org_id="org_456",
-            org_role="org:admin",
-        )
-
-        assert result.is_signed_in is True
-        assert result.payload["sub"] == "user_123"
-        assert result.payload["org_id"] == "org_456"
-        assert result.payload["org_role"] == "org:admin"
-
-    def test_signed_out_factory(self) -> None:
-        """signed_out creates unauthenticated result."""
-
-        result = MockAuthResult.signed_out()
-
-        assert result.is_signed_in is False
-        assert result.payload == {}
+        assert unauthenticated_clerk.identity == AuthIdentity()
 
 
 class TestMockClerkUserEnum:
@@ -248,37 +217,39 @@ class TestMockClerkUserEnum:
 class TestClerkErrorsOnDuplicateEmail:
     """Tests for ClerkErrors exception on duplicate email."""
 
-    def test_duplicate_email_raises_clerk_errors(self, mock_clerk: MockClerkClient) -> None:
+    def test_duplicate_email_raises_clerk_errors(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """Duplicate email raises ClerkErrors by default."""
 
-        mock_clerk.users.create(email_address=["test@example.com"])
+        clerk.users.create(email_address=["test@example.com"])
 
         with pytest.raises(ClerkErrors) as exc_info:
-            mock_clerk.users.create(email_address=["test@example.com"])
+            clerk.users.create(email_address=["test@example.com"])
 
         errors = exc_info.value.data.errors
         assert len(errors) == 1
-        assert errors[0].code == ClerkErrorCode.EMAIL_EXISTS
+        assert errors[0].code == ClerkErrorCode.IDENTIFIER_EXISTS
 
-    async def test_duplicate_email_raises_clerk_errors_async(self, mock_clerk: MockClerkClient) -> None:
+    async def test_duplicate_email_raises_clerk_errors_async(
+        self, mock_clerk: MockClerkClient, clerk: Clerk
+    ) -> None:
         """Async create also raises ClerkErrors for duplicate email."""
 
-        await mock_clerk.users.create_async(email_address=["test@example.com"])
+        await clerk.users.create_async(email_address=["test@example.com"])
 
         with pytest.raises(ClerkErrors):
-            await mock_clerk.users.create_async(email_address=["test@example.com"])
+            await clerk.users.create_async(email_address=["test@example.com"])
 
 
 class TestListAsyncResponse:
     """Tests for list_async response."""
 
-    async def test_list_async_returns_list(self, mock_clerk: MockClerkClient) -> None:
+    async def test_list_async_returns_list(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """list_async returns a list of users."""
 
-        await mock_clerk.users.create_async(email_address=["user1@example.com"])
-        await mock_clerk.users.create_async(email_address=["user2@example.com"])
+        await clerk.users.create_async(email_address=["user1@example.com"])
+        await clerk.users.create_async(email_address=["user2@example.com"])
 
-        response = await mock_clerk.users.list_async()
+        response = await clerk.users.list_async()
 
         assert isinstance(response, list)
         assert len(response) == 2
@@ -287,22 +258,22 @@ class TestListAsyncResponse:
             "user2@example.com",
         ]
 
-    async def test_list_async_filter_by_email(self, mock_clerk: MockClerkClient) -> None:
+    async def test_list_async_filter_by_email(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """list_async with email filter returns filtered list."""
 
-        await mock_clerk.users.create_async(email_address=["target@example.com"])
-        await mock_clerk.users.create_async(email_address=["other@example.com"])
+        await clerk.users.create_async(email_address=["target@example.com"])
+        await clerk.users.create_async(email_address=["other@example.com"])
 
         request = GetUserListRequest(email_address=["target@example.com"])
-        response = await mock_clerk.users.list_async(request=request)
+        response = await clerk.users.list_async(request=request)
 
         assert len(response) == 1
         assert response[0].email_addresses[0].email_address == "target@example.com"
 
-    async def test_list_async_empty_response(self, mock_clerk: MockClerkClient) -> None:
+    async def test_list_async_empty_response(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """list_async returns empty list for no results."""
 
-        response = await mock_clerk.users.list_async()
+        response = await clerk.users.list_async()
 
         assert response == []
 
@@ -316,26 +287,27 @@ class TestClientReset:
         mock_clerk.configure_auth("custom_user", "custom_org")
         mock_clerk.reset()
 
-        result = mock_clerk.authenticate_request(request=None)
+        assert mock_clerk.identity == AuthIdentity()
 
-        assert result.is_signed_in is False
-
-    def test_reset_clears_users(self, mock_clerk: MockClerkClient) -> None:
+    def test_reset_clears_users(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """reset() clears all users."""
 
-        mock_clerk.users.create(email_address=["test@example.com"])
+        clerk.users.create(email_address=["test@example.com"])
         mock_clerk.reset()
 
-        users = mock_clerk.users.list()
+        users = clerk.users.list()
 
         assert len(users) == 0
 
-    def test_reset_clears_memberships(self, mock_clerk: MockClerkClient) -> None:
+    def test_reset_clears_memberships(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """reset() clears all organization memberships."""
 
-        mock_clerk.add_organization_membership("user_123", "org_456")
+        mock_clerk.organizations.add("org_456")
+        mock_clerk.users.add("user_123")
+        mock_clerk.organization_memberships.create(
+            organization_id="org_456", user_id="user_123", role="org:admin"
+        )
+
         mock_clerk.reset()
 
-        # Memberships are stored on client, not visible via users
-        # This ensures the internal state is cleared
-        assert mock_clerk._memberships == {}
+        assert clerk.users.get_instance_organization_memberships().total_count == 0

@@ -1,7 +1,20 @@
 from datetime import datetime
 from typing import Self
 
+from clerk_backend_api import models
 from pydantic import BaseModel, ConfigDict, Field
+
+from pytest_clerk_mock.utils import clerk_milliseconds
+
+
+class MockVerification(BaseModel):
+    """Represents a Clerk one-time-code verification object."""
+
+    object: str = "verification_otp"
+    status: str = "verified"
+    strategy: str
+    attempts: int | None = None
+    expire_at: int | None = None
 
 
 class MockEmailAddress(BaseModel):
@@ -9,21 +22,27 @@ class MockEmailAddress(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
+    object: str = "email_address"
     id: str
     email_address: str
-    verification: dict | None = None
+    reserved: bool = False
+    verification: MockVerification | None = None
     linked_to: list[dict] = Field(default_factory=list)
+    matches_sso_connection: bool | None = None
+    created_at: int = Field(default_factory=lambda: clerk_milliseconds(datetime.now()))
+    updated_at: int = Field(default_factory=lambda: clerk_milliseconds(datetime.now()))
 
     @classmethod
-    def create(cls, email: str, email_id: str) -> Self:
-        """Create a verified email address."""
+    def create(cls, email: str, email_id: str, *, verified: bool = True) -> Self:
+        """Create an email address the Backend API adds, verified by the admin unless told otherwise."""
 
-        return cls(
-            id=email_id,
-            email_address=email,
-            verification={"status": "verified", "strategy": "email_code"},
-            linked_to=[],
+        verification = (
+            MockVerification(object="verification_admin", strategy="admin")
+            if verified
+            else MockVerification(status="unverified", strategy="email_code")
         )
+
+        return cls(id=email_id, email_address=email, verification=verification, linked_to=[])
 
 
 class MockPhoneNumber(BaseModel):
@@ -31,10 +50,14 @@ class MockPhoneNumber(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
+    object: str = "phone_number"
     id: str
     phone_number: str
-    verification: dict | None = None
+    reserved: bool = False
+    verification: MockVerification | None = None
     linked_to: list[dict] = Field(default_factory=list)
+    created_at: int = Field(default_factory=lambda: clerk_milliseconds(datetime.now()))
+    updated_at: int = Field(default_factory=lambda: clerk_milliseconds(datetime.now()))
 
     @classmethod
     def create(cls, phone: str, phone_id: str) -> Self:
@@ -43,7 +66,7 @@ class MockPhoneNumber(BaseModel):
         return cls(
             id=phone_id,
             phone_number=phone,
-            verification={"status": "verified", "strategy": "phone_code"},
+            verification=MockVerification(strategy="phone_code"),
             linked_to=[],
         )
 
@@ -63,6 +86,7 @@ class MockUser(BaseModel):
     first_name: str | None = None
     last_name: str | None = None
     locale: str | None = None
+    timezone: str | None = None
     profile_image_url: str = ""
     image_url: str = ""
     has_image: bool = False
@@ -86,8 +110,8 @@ class MockUser(BaseModel):
     locked: bool = False
     lockout_expires_in_seconds: int | None = None
     verification_attempts_remaining: int | None = None
-    created_at: int = Field(default_factory=lambda: int(datetime.now().timestamp() * 1000))
-    updated_at: int = Field(default_factory=lambda: int(datetime.now().timestamp() * 1000))
+    created_at: int = Field(default_factory=lambda: clerk_milliseconds(datetime.now()))
+    updated_at: int = Field(default_factory=lambda: clerk_milliseconds(datetime.now()))
     delete_self_enabled: bool = True
     create_organization_enabled: bool = True
     last_active_at: int | None = None
@@ -99,12 +123,31 @@ class MockUser(BaseModel):
     bypass_client_trust: bool = False
     deprovisioned: bool | None = None
     scim: dict | None = None
+    directories: list[models.SCIMUserMetadata] = Field(default_factory=list)
+    directory: models.UserDirectory | None = None
 
+    def to_public_user_data(self) -> models.OrganizationMembershipPublicUserData:
+        """Return the public data Clerk shows for this user as an organization member."""
 
-class MockClerkUserResponse(BaseModel):
-    """Simple mock Clerk user returned from create_async."""
-
-    id: str
+        return models.OrganizationMembershipPublicUserData(
+            user_id=self.id,
+            first_name=self.first_name,
+            last_name=self.last_name,
+            profile_image_url=self.profile_image_url,
+            image_url=self.image_url,
+            has_image=self.has_image,
+            identifier=next(
+                (
+                    email.email_address
+                    for email in self.email_addresses
+                    if email.id == self.primary_email_address_id
+                ),
+                None,
+            ),
+            username=self.username,
+            banned=self.banned,
+            deprovisioned=self.deprovisioned,
+        )
 
 
 class MockListResponse(BaseModel):

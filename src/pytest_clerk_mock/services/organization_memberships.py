@@ -1,50 +1,83 @@
 from __future__ import annotations
 
-from typing import Any, Callable, Iterable, List, Mapping, Tuple
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, Iterable, Mapping
 
-import httpx
-from clerk_backend_api import models, utils
-from clerk_backend_api._hooks.types import HookContext
-from clerk_backend_api.models import ClerkErrors
+from clerk_backend_api import models
 from clerk_backend_api.types import UNSET, OptionalNullable
 
-from pytest_clerk_mock.models.errors import ClerkErrorCode
 from pytest_clerk_mock.models.organization import (
     MockOrganizationMembership,
     MockOrganizationMembershipsResponse,
 )
-from pytest_clerk_mock.utils import build_http_response, create_clerk_error, generate_clerk_id
+from pytest_clerk_mock.services.organizations import MockOrganizationsClient
+from pytest_clerk_mock.utils import clerk_milliseconds, create_clerk_not_found_error, generate_clerk_id
+
+if TYPE_CHECKING:
+    from pytest_clerk_mock.services.users import MockUsersClient
 
 DEFAULT_LIST_LIMIT = 10
-MEMBERSHIP_NOT_FOUND_RESPONSE_TEXT = "Organization membership not found."
-
-
-def _create_membership_not_found_error(organization_id: str, user_id: str) -> ClerkErrors:
-    """Create a ClerkErrors exception for missing memberships."""
-
-    return create_clerk_error(
-        status_code=404,
-        response_text=MEMBERSHIP_NOT_FOUND_RESPONSE_TEXT,
-        code=ClerkErrorCode.RESOURCE_NOT_FOUND,
-        message=f"Organization membership not found: {organization_id}:{user_id}",
-    )
+MEMBERSHIP_KEY_TEMPLATE = "{organization_id}:{user_id}"
 
 
 class MockOrganizationMembershipsClient:
     """Mock implementation of Clerk's OrganizationMemberships API."""
 
-    def __init__(self) -> None:
-        self._memberships: dict[str, MockOrganizationMembership] = {}
+    def __init__(self, organizations: MockOrganizationsClient, users: MockUsersClient) -> None:
+        self._organizations = organizations
+        self._users = users
 
-    def reset(self) -> None:
-        """Clear all stored memberships."""
+    def get_stored_or_error(self, organization_id: str, user_id: str) -> MockOrganizationMembership:
+        """Return a stored membership, or raise the Clerk not-found error."""
 
-        self._memberships.clear()
+        membership = self._organizations.find_membership(organization_id, user_id)
 
-    def _make_key(self, organization_id: str, user_id: str) -> str:
-        """Create a unique key for a membership."""
+        if membership is None:
+            raise create_clerk_not_found_error(
+                resource="Organization membership",
+                identifier=MEMBERSHIP_KEY_TEMPLATE.format(organization_id=organization_id, user_id=user_id),
+            )
 
-        return f"{organization_id}:{user_id}"
+        return membership
+
+    def present(self, membership: MockOrganizationMembership) -> MockOrganizationMembership:
+        """Return a stored membership with its organization and member as they stand now."""
+
+        return membership.model_copy(
+            update={
+                "organization": self._organizations.get_or_error(membership.organization_id),
+                "public_user_data": self._users.get_user_or_error(membership.user_id).to_public_user_data(),
+            }
+        )
+
+    def move_user(self, from_user_id: str, user_id: str) -> None:
+        """Hand a user's organization memberships to another user."""
+
+        moved_at = clerk_milliseconds(datetime.now())
+        moving = [
+            membership
+            for membership in self._organizations.list_memberships(user_id=from_user_id)
+            if self._organizations.find_membership(membership.organization_id, user_id) is None
+        ]
+
+        self._organizations.remove_memberships(user_id=from_user_id)
+
+        for membership in moving:
+            self._organizations.store_membership(
+                membership.model_copy(update={"user_id": user_id, "updated_at": moved_at})
+            )
+
+    def page(
+        self, memberships: list[MockOrganizationMembership], limit: int | None, offset: int | None
+    ) -> MockOrganizationMembershipsResponse:
+        """Return one page of memberships and their total count."""
+
+        start = offset or 0
+
+        return MockOrganizationMembershipsResponse(
+            data=memberships[start : start + (limit or DEFAULT_LIST_LIMIT)],
+            total_count=len(memberships),
+        )
 
     def create(
         self,
@@ -54,15 +87,13 @@ class MockOrganizationMembershipsClient:
         role: str,
         public_metadata: OptionalNullable[Mapping[str, Any]] = UNSET,
         private_metadata: OptionalNullable[Mapping[str, Any]] = UNSET,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.OrganizationMembership:
         """Create a new organization membership."""
 
-        _ = retries, server_url, timeout_ms, http_headers
-        key = self._make_key(organization_id, user_id)
+        self._organizations.get_or_error(organization_id)
+        self._users.get_user_or_error(user_id)
+
+        created_at = clerk_milliseconds(datetime.now())
         membership = MockOrganizationMembership(
             id=generate_clerk_id("orgmem"),
             organization_id=organization_id,
@@ -70,80 +101,34 @@ class MockOrganizationMembershipsClient:
             role=role,
             public_metadata={} if public_metadata is UNSET else public_metadata,
             private_metadata={} if private_metadata is UNSET else private_metadata,
+            created_at=created_at,
+            updated_at=created_at,
         )
-        self._memberships[key] = membership
 
-        return membership
+        self._organizations.store_membership(membership)
 
-    async def create_async(
-        self,
-        *,
-        organization_id: str,
-        user_id: str,
-        role: str,
-        public_metadata: OptionalNullable[Mapping[str, Any]] = UNSET,
-        private_metadata: OptionalNullable[Mapping[str, Any]] = UNSET,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.OrganizationMembership:
-        """Async version of create."""
-
-        return self.create(
-            organization_id=organization_id,
-            user_id=user_id,
-            role=role,
-            public_metadata=public_metadata,
-            private_metadata=private_metadata,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
+        return self.present(membership)
 
     def get(
         self,
         *,
         organization_id: str,
         user_id: str,
-    ) -> MockOrganizationMembership | None:
+    ) -> MockOrganizationMembership:
         """Get a membership by organization and user ID."""
 
-        key = self._make_key(organization_id, user_id)
+        return self.present(self.get_stored_or_error(organization_id, user_id))
 
-        return self._memberships.get(key)
-
-    def do_request(
-        self,
-        hook_ctx: HookContext,
-        request: httpx.Request,
-        is_error_status_code: Callable[[int], bool],
-        stream: bool = False,
-        retry_config: Tuple[utils.RetryConfig, List[str]] | None = None,
-    ) -> httpx.Response:
-        """Return a generic successful response for low-level SDK hooks."""
-
-        _ = hook_ctx, request, is_error_status_code, stream, retry_config
-
-        return build_http_response()
-
-    def _public_user_data_str(
+    def public_user_data_value(
         self,
         membership: MockOrganizationMembership,
         key: str,
     ) -> str | None:
-        """Return string-valued public_user_data field if present."""
+        """Return a string field of a membership's public user data."""
 
-        if not isinstance(membership.public_user_data, dict):
-            return None
+        value = getattr(membership.public_user_data, key, None)
 
-        value = membership.public_user_data.get(key)
-
-        if isinstance(value, str):
-            return value
-
-        return None
+        return value if isinstance(value, str) else None
 
     def _filter_by_exact_public_user_data(
         self,
@@ -162,7 +147,7 @@ class MockOrganizationMembershipsClient:
         filtered_memberships: list[MockOrganizationMembership] = []
 
         for membership in memberships:
-            field_value = self._public_user_data_str(membership, key)
+            field_value = self.public_user_data_value(membership, key)
             if field_value is None:
                 continue
 
@@ -189,7 +174,7 @@ class MockOrganizationMembershipsClient:
         filtered_memberships: list[MockOrganizationMembership] = []
 
         for membership in memberships:
-            field_value = self._public_user_data_str(membership, key)
+            field_value = self.public_user_data_value(membership, key)
             if field_value is None:
                 continue
 
@@ -213,11 +198,12 @@ class MockOrganizationMembershipsClient:
         filtered_memberships: list[MockOrganizationMembership] = []
 
         for membership in memberships:
-            first_name = self._public_user_data_str(
+            first_name = self.public_user_data_value(
                 membership,
                 "first_name",
             )
-            last_name = self._public_user_data_str(
+
+            last_name = self.public_user_data_value(
                 membership,
                 "last_name",
             )
@@ -298,7 +284,7 @@ class MockOrganizationMembershipsClient:
 
         memberships.sort(
             key=lambda membership: (
-                self._public_user_data_str(membership, public_user_data_key) or ""
+                self.public_user_data_value(membership, public_user_data_key) or ""
             ).lower(),
             reverse=reverse,
         )
@@ -325,14 +311,9 @@ class MockOrganizationMembershipsClient:
         created_at_after: int | None = None,
         limit: int | None = DEFAULT_LIST_LIMIT,
         offset: int | None = 0,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.OrganizationMemberships:
         """List memberships with Clerk-compatible filter parameters."""
 
-        _ = retries, server_url, timeout_ms, http_headers
         user_id = list(user_id) if user_id is not None else None
         email_address = list(email_address) if email_address is not None else None
         phone_number = list(phone_number) if phone_number is not None else None
@@ -340,11 +321,10 @@ class MockOrganizationMembershipsClient:
         web3_wallet = list(web3_wallet) if web3_wallet is not None else None
         role = list(role) if role is not None else None
 
-        memberships: list[MockOrganizationMembership] = [
-            membership
-            for membership in self._memberships.values()
-            if membership.organization_id == organization_id
+        memberships = [
+            self.present(membership) for membership in self._organizations.list_memberships(organization_id)
         ]
+
         memberships = self._filter_by_user_ids(memberships, user_ids=user_id)
 
         if role:
@@ -410,68 +390,7 @@ class MockOrganizationMembershipsClient:
 
         self._apply_ordering(memberships, order_by=order_by)
 
-        total_count = len(memberships)
-        normalized_offset = offset or 0
-        normalized_limit = limit or DEFAULT_LIST_LIMIT
-        memberships = memberships[normalized_offset : normalized_offset + normalized_limit]
-
-        return MockOrganizationMembershipsResponse(
-            data=memberships,
-            total_count=total_count,
-        )
-
-    async def list_async(
-        self,
-        *,
-        organization_id: str,
-        order_by: str | None = None,
-        user_id: Iterable[str] | None = None,
-        email_address: Iterable[str] | None = None,
-        phone_number: Iterable[str] | None = None,
-        username: Iterable[str] | None = None,
-        web3_wallet: Iterable[str] | None = None,
-        role: Iterable[str] | None = None,
-        query: str | None = None,
-        email_address_query: str | None = None,
-        phone_number_query: str | None = None,
-        username_query: str | None = None,
-        name_query: str | None = None,
-        last_active_at_before: int | None = None,
-        last_active_at_after: int | None = None,
-        created_at_before: int | None = None,
-        created_at_after: int | None = None,
-        limit: int | None = DEFAULT_LIST_LIMIT,
-        offset: int | None = 0,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.OrganizationMemberships:
-        """Async version of list."""
-
-        _ = retries, server_url, timeout_ms, http_headers
-
-        return self.list(
-            organization_id=organization_id,
-            order_by=order_by,
-            user_id=user_id,
-            email_address=email_address,
-            phone_number=phone_number,
-            username=username,
-            web3_wallet=web3_wallet,
-            role=role,
-            query=query,
-            email_address_query=email_address_query,
-            phone_number_query=phone_number_query,
-            username_query=username_query,
-            name_query=name_query,
-            last_active_at_before=last_active_at_before,
-            last_active_at_after=last_active_at_after,
-            created_at_before=created_at_before,
-            created_at_after=created_at_after,
-            limit=limit,
-            offset=offset,
-        )
+        return self.page(memberships, limit, offset)
 
     def update(
         self,
@@ -479,23 +398,17 @@ class MockOrganizationMembershipsClient:
         organization_id: str,
         user_id: str,
         role: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.OrganizationMembership:
         """Update a membership role."""
 
-        _ = retries, server_url, timeout_ms, http_headers
-        key = self._make_key(organization_id, user_id)
-        if key not in self._memberships:
-            raise _create_membership_not_found_error(organization_id, user_id)
+        membership = self.get_stored_or_error(organization_id, user_id)
+        updated = membership.model_copy(
+            update={"role": role, "updated_at": clerk_milliseconds(datetime.now())}
+        )
 
-        membership = self._memberships[key]
-        updated_membership = membership.model_copy(update={"role": role})
-        self._memberships[key] = updated_membership
+        self._organizations.store_membership(updated)
 
-        return updated_membership
+        return self.present(updated)
 
     def update_metadata(
         self,
@@ -504,20 +417,11 @@ class MockOrganizationMembershipsClient:
         user_id: str,
         public_metadata: Mapping[str, Any] | None = None,
         private_metadata: Mapping[str, Any] | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.OrganizationMembership:
         """Merge metadata into a membership."""
 
-        _ = retries, server_url, timeout_ms, http_headers
-        key = self._make_key(organization_id, user_id)
-        if key not in self._memberships:
-            raise _create_membership_not_found_error(organization_id, user_id)
-
-        membership = self._memberships[key]
-        updated_membership = membership.model_copy(
+        membership = self.get_stored_or_error(organization_id, user_id)
+        updated = membership.model_copy(
             update={
                 "public_metadata": {**(membership.public_metadata or {}), **(public_metadata or {})},
                 "private_metadata": {
@@ -526,112 +430,21 @@ class MockOrganizationMembershipsClient:
                 },
             }
         )
-        self._memberships[key] = updated_membership
 
-        return updated_membership
+        self._organizations.store_membership(updated)
 
-    async def update_async(
-        self,
-        *,
-        organization_id: str,
-        user_id: str,
-        role: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.OrganizationMembership:
-        """Async version of update."""
-
-        return self.update(
-            organization_id=organization_id,
-            user_id=user_id,
-            role=role,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def update_metadata_async(
-        self,
-        *,
-        organization_id: str,
-        user_id: str,
-        public_metadata: Mapping[str, Any] | None = None,
-        private_metadata: Mapping[str, Any] | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.OrganizationMembership:
-        """Async version of update_metadata."""
-
-        return self.update_metadata(
-            organization_id=organization_id,
-            user_id=user_id,
-            public_metadata=public_metadata,
-            private_metadata=private_metadata,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
+        return self.present(updated)
 
     def delete(
         self,
         *,
         organization_id: str,
         user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.OrganizationMembership:
         """Delete a membership."""
 
-        _ = retries, server_url, timeout_ms, http_headers
-        key = self._make_key(organization_id, user_id)
-        if key not in self._memberships:
-            raise _create_membership_not_found_error(organization_id, user_id)
+        deleted = self.present(self.get_stored_or_error(organization_id, user_id))
 
-        return self._memberships.pop(key)
+        self._organizations.remove_memberships(organization_id, user_id)
 
-    async def delete_async(
-        self,
-        *,
-        organization_id: str,
-        user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.OrganizationMembership:
-        """Async version of delete."""
-
-        return self.delete(
-            organization_id=organization_id,
-            user_id=user_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def do_request_async(
-        self,
-        hook_ctx: HookContext,
-        request: httpx.Request,
-        is_error_status_code: Callable[[int], bool],
-        stream: bool = False,
-        retry_config: Tuple[utils.RetryConfig, List[str]] | None = None,
-    ) -> httpx.Response:
-        """Async version of do_request."""
-
-        return self.do_request(
-            hook_ctx,
-            request,
-            is_error_status_code,
-            stream=stream,
-            retry_config=retry_config,
-        )
+        return deleted

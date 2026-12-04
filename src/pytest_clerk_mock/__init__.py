@@ -1,11 +1,5 @@
 from pytest_clerk_mock.client import MockClerkClient
-from pytest_clerk_mock.utils import (
-    create_clerk_errors,
-    mock_clerk_user_creation,
-    mock_clerk_user_creation_failure,
-    mock_clerk_user_exists,
-)
-from pytest_clerk_mock.models.auth import MockAuthResult, MockClerkUser
+from pytest_clerk_mock.models.auth import AuthIdentity, MockClerkUser
 from pytest_clerk_mock.models.organization import (
     MockOrganization,
     MockOrganizationMembership,
@@ -20,7 +14,6 @@ from pytest_clerk_mock.models.user import (
 from pytest_clerk_mock.plugin import (
     create_mock_clerk_fixture,
     mock_clerk,
-    mock_clerk_backend,
 )
 from pytest_clerk_mock.services.organization_memberships import (
     MockOrganizationMembershipsClient,
@@ -28,16 +21,14 @@ from pytest_clerk_mock.services.organization_memberships import (
 from pytest_clerk_mock.services.organizations import (
     MockOrganizationsClient,
 )
+from pytest_clerk_mock.tokens import SESSION_TOKEN_AUTHORIZED_PARTY, SessionTokenAuth
+from pytest_clerk_mock.transport import ClerkMockTransport, UnroutedClerkRequestError
 
 __all__ = [
-    "create_clerk_errors",
+    "AuthIdentity",
+    "ClerkMockTransport",
     "create_mock_clerk_fixture",
     "mock_clerk",
-    "mock_clerk_backend",
-    "mock_clerk_user_creation",
-    "mock_clerk_user_creation_failure",
-    "mock_clerk_user_exists",
-    "MockAuthResult",
     "MockClerkClient",
     "MockClerkUser",
     "MockEmailAddress",
@@ -49,4 +40,7 @@ __all__ = [
     "MockOrganizationsClient",
     "MockPhoneNumber",
     "MockUser",
+    "SESSION_TOKEN_AUTHORIZED_PARTY",
+    "SessionTokenAuth",
+    "UnroutedClerkRequestError",
 ]

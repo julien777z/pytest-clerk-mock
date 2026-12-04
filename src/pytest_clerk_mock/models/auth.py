@@ -1,7 +1,11 @@
+from datetime import datetime
 from enum import Enum
-from typing import Any
+from typing import Annotated, Final
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+DEFAULT_ORG_ROLE: Final[str] = "org:admin"
+ORGANIZATION_ROLE_PREFIX: Final[str] = "org:"
 
 
 class MockClerkUser(Enum):
@@ -13,46 +17,54 @@ class MockClerkUser(Enum):
     UNAUTHENTICATED = None
 
 
-class MockAuthResult(BaseModel):
-    """Mock result from Clerk authenticate_request."""
+class AuthIdentity(BaseModel):
+    """The identity a mock Clerk signs session tokens for."""
 
-    is_signed_in: bool = False
-    payload: dict[str, Any] = Field(default_factory=dict)
+    model_config = ConfigDict(frozen=True)
 
-    @property
-    def is_authenticated(self) -> bool:
-        """Alias for is_signed_in."""
-
-        return self.is_signed_in
-
-    @classmethod
-    def signed_in(
-        cls,
-        user_id: str,
-        org_id: str | None = None,
-        org_role: str = "org:admin",
-    ) -> "MockAuthResult":
-        """Create a signed-in auth result."""
-
-        return cls(
-            is_signed_in=True,
-            payload={
-                "sub": user_id,
-                "org_id": org_id,
-                "org_role": org_role,
-            },
-        )
-
-    @classmethod
-    def signed_out(cls) -> "MockAuthResult":
-        """Create a signed-out auth result."""
-
-        return cls(is_signed_in=False, payload={})
+    user_id: str | None = None
+    org_id: str | None = None
+    org_role: str = DEFAULT_ORG_ROLE
+    actor: str | None = None
 
 
-class AuthSnapshot(BaseModel):
-    """Snapshot of authentication state for restoration."""
+def strip_organization_role_prefix(role: str) -> str:
+    """Return an organization role without its prefix, as Clerk v2 session tokens carry it."""
 
-    user_id: str | None
-    org_id: str | None
-    org_role: str
+    return role.removeprefix(ORGANIZATION_ROLE_PREFIX)
+
+
+class SessionTokenOrganization(BaseModel):
+    """The `o` claim of a Clerk v2 session token."""
+
+    id: str
+    rol: Annotated[str, AfterValidator(strip_organization_role_prefix)]
+    slg: str | None = None
+
+
+class SessionTokenActor(BaseModel):
+    """The `act` claim naming the user who impersonates the subject."""
+
+    sub: str
+
+
+class SessionTokenClaims(BaseModel):
+    """Claims of a Clerk v2 session token."""
+
+    sub: str
+    sid: str
+    v: int = Field(default=2, frozen=True)
+    o: SessionTokenOrganization | None = None
+    act: SessionTokenActor | None = None
+    azp: str
+    iat: datetime
+    nbf: datetime
+    exp: datetime
+
+
+class SignInTicketClaims(BaseModel):
+    """Claims of a sign-in ticket."""
+
+    sid: str
+    sub: str
+    exp: datetime

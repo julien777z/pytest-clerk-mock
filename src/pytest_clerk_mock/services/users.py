@@ -1,28 +1,30 @@
 from __future__ import annotations
 
+from datetime import datetime
 from http import HTTPStatus
-from typing import Any, Callable, Final, Iterable, List, Mapping, Tuple
+from typing import Any, Final, Iterable, List, Mapping
 
-import httpx
-from clerk_backend_api import models, utils
-from clerk_backend_api._hooks.types import HookContext
+from clerk_backend_api import models
 from clerk_backend_api.models import ClerkErrors
 from clerk_backend_api.models.verifytotpop import CodeType
 from clerk_backend_api.types import UNSET, OptionalNullable
 
 from pytest_clerk_mock.models.errors import ClerkErrorCode
-from pytest_clerk_mock.models.organization import MockOrganizationMembershipsResponse
 from pytest_clerk_mock.models.user import (
     MockEmailAddress,
     MockPhoneNumber,
     MockUser,
 )
+from pytest_clerk_mock.services.organization_memberships import MockOrganizationMembershipsClient
+from pytest_clerk_mock.services.organizations import MockOrganizationsClient
+from pytest_clerk_mock.services.sessions import MockSessionsClient
 from pytest_clerk_mock.utils import (
     build_commerce_credit_balance_response,
     build_commerce_credit_ledger_response,
     build_commerce_subscription,
-    build_http_response,
+    clerk_milliseconds,
     create_clerk_error,
+    create_clerk_not_found_error,
     generate_clerk_id,
     get_request_value,
     resolve_optional_nullable,
@@ -31,31 +33,38 @@ from pytest_clerk_mock.utils import (
 
 EMAIL_EXISTS_MESSAGE: Final[str] = "That email address is taken. Please try another."
 EMAIL_EXISTS_RESPONSE_TEXT: Final[str] = "That email address is taken."
-USER_NOT_FOUND_RESPONSE_TEXT: Final[str] = "User not found."
+USER_ID_EXISTS_MESSAGE: Final[str] = "The mock already holds a user with ID {user_id}."
+USER_LOCKED_MESSAGE: Final[str] = "This account is locked."
+USER_MERGE_NOT_ALLOWED_MESSAGE: Final[str] = "These users cannot be merged."
+RESET_CLIENT_TRUST_MESSAGE: Final[str] = (
+    "reset_client_trust needs a password and sign_out_of_other_sessions set to true."
+)
+
+BIOMETRIC_CREDENTIAL_APP_IDENTIFIER: Final[str] = "app.clerk.mock"
 DEFAULT_CURRENCY: Final[str] = "usd"
 DEFAULT_GET_USER_LIST_REQUEST: Final[models.GetUserListRequest] = models.GetUserListRequest()
 DEFAULT_GET_USERS_COUNT_REQUEST: Final[models.GetUsersCountRequest] = models.GetUsersCountRequest()
 
 
-def _create_email_exists_error(email: str) -> ClerkErrors:
-    """Create a ClerkErrors exception for duplicate email."""
+def create_email_exists_error() -> ClerkErrors:
+    """Create the ClerkErrors exception Clerk returns for an email address another user holds."""
 
     return create_clerk_error(
         status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
         response_text=EMAIL_EXISTS_RESPONSE_TEXT,
-        code=ClerkErrorCode.EMAIL_EXISTS,
+        code=ClerkErrorCode.IDENTIFIER_EXISTS,
         message=EMAIL_EXISTS_MESSAGE,
     )
 
 
-def _create_user_not_found_error(user_id: str) -> ClerkErrors:
-    """Create a ClerkErrors exception for missing users."""
+def create_user_locked_error() -> ClerkErrors:
+    """Create the user_locked ClerkErrors exception for a locked user when lockout is honored."""
 
     return create_clerk_error(
-        status_code=HTTPStatus.NOT_FOUND,
-        response_text=USER_NOT_FOUND_RESPONSE_TEXT,
-        code=ClerkErrorCode.RESOURCE_NOT_FOUND,
-        message=f"User not found: {user_id}",
+        status_code=HTTPStatus.FORBIDDEN,
+        response_text=USER_LOCKED_MESSAGE,
+        code=ClerkErrorCode.USER_LOCKED,
+        message=USER_LOCKED_MESSAGE,
     )
 
 
@@ -88,30 +97,87 @@ def _build_empty_organization_invitations() -> models.OrganizationInvitationsWit
 class MockUsersClient:
     """Mock implementation of Clerk's Users API."""
 
-    def __init__(self) -> None:
+    def __init__(self, organizations: MockOrganizationsClient) -> None:
         self._users: dict[str, MockUser] = {}
         self._emails: dict[str, str] = {}
-        self._memberships: dict[str, MockOrganizationMembershipsResponse] = {}
+        self._biometric_credentials: dict[str, dict[str, models.BiometricCredential]] = {}
+        self._organizations = organizations
+        self.organization_memberships = MockOrganizationMembershipsClient(organizations, self)
+        self.sessions = MockSessionsClient(self, organizations, self.organization_memberships)
 
     def reset(self) -> None:
         """Clear all stored users and email mappings."""
 
         self._users.clear()
         self._emails.clear()
-        self._memberships.clear()
+        self._biometric_credentials.clear()
 
-    def _get_user_or_error(self, user_id: str) -> MockUser:
+    def get_user_or_error(self, user_id: str) -> MockUser:
         """Return a stored user or raise the Clerk not-found error."""
 
         if user_id not in self._users:
-            raise _create_user_not_found_error(user_id)
+            raise create_clerk_not_found_error(resource="User", identifier=user_id)
 
         return self._users[user_id]
+
+    def get_unlocked_user_or_error(self, user_id: str, *, honor_lockout: bool) -> MockUser:
+        """Return a stored user, refusing a locked one when the request honors lockout."""
+
+        user = self.get_user_or_error(user_id)
+
+        if honor_lockout and user.locked:
+            raise create_user_locked_error()
+
+        return user
+
+    def email_address_owner(self, email_address_id: str) -> MockUser:
+        """Return the user holding an email address, or raise the Clerk not-found error."""
+
+        owner = next(
+            (
+                user
+                for user in self._users.values()
+                if any(email.id == email_address_id for email in user.email_addresses)
+            ),
+            None,
+        )
+
+        if owner is None:
+            raise create_clerk_not_found_error(resource="Email address", identifier=email_address_id)
+
+        return owner
+
+    def email_holder(self, email: str) -> str | None:
+        """Return the ID of the user holding an email address."""
+
+        return self._emails.get(email.lower())
+
+    def set_email_addresses(
+        self,
+        user_id: str,
+        email_addresses: list[MockEmailAddress],
+        primary_email_address_id: str | None,
+    ) -> MockUser:
+        """Replace a user's email addresses and primary email address."""
+
+        previous = self.get_user_or_error(user_id).email_addresses
+
+        for email in previous:
+            self._emails.pop(email.email_address.lower(), None)
+
+        for email in email_addresses:
+            self._emails[email.email_address.lower()] = user_id
+
+        return self._update_user(
+            user_id,
+            email_addresses=email_addresses,
+            primary_email_address_id=primary_email_address_id,
+        )
 
     def _update_user(self, user_id: str, **updates: Any) -> MockUser:
         """Persist a partial user update and return the updated user."""
 
-        user = self._get_user_or_error(user_id)
+        user = self.get_user_or_error(user_id)
         updated_user = user.model_copy(update=updates)
         self._users[user_id] = updated_user
 
@@ -126,7 +192,7 @@ class MockUsersClient:
     ) -> models.DeletedObject:
         """Delete an identifiable item from a user-owned list field."""
 
-        user = self._get_user_or_error(user_id)
+        user = self.get_user_or_error(user_id)
         items = getattr(user, field_name)
         filtered_items = [
             item
@@ -141,30 +207,15 @@ class MockUsersClient:
 
         return models.DeletedObject(object=field_name, deleted=True, id=identifier)
 
-    def _build_instance_organization_memberships_response(
+    def add(
         self,
-        *,
-        limit: int | None = 10,
-        offset: int | None = 0,
-    ) -> models.OrganizationMemberships:
-        """Build an instance-wide organization memberships response."""
-
-        memberships = [membership for response in self._memberships.values() for membership in response.data]
-        resolved_offset = offset or 0
-        resolved_limit = limit or 10
-
-        return models.OrganizationMemberships(
-            data=memberships[resolved_offset : resolved_offset + resolved_limit],
-            total_count=len(memberships),
-        )
-
-    def create(
-        self,
+        user_id: str,
         *,
         external_id: OptionalNullable[str] = UNSET,
         first_name: OptionalNullable[str] = UNSET,
         last_name: OptionalNullable[str] = UNSET,
         locale: OptionalNullable[str] = UNSET,
+        timezone: OptionalNullable[str] = UNSET,
         email_address: Iterable[str] | None = None,
         email_address_identification_status: Iterable[models.EmailAddressIdentificationStatus] | None = None,
         phone_number: Iterable[str] | None = None,
@@ -176,6 +227,7 @@ class MockUsersClient:
         password_hasher: str | None = None,
         skip_password_checks: OptionalNullable[bool] = UNSET,
         skip_password_requirement: OptionalNullable[bool] = UNSET,
+        skip_restriction_checks: OptionalNullable[bool] = UNSET,
         totp_secret: OptionalNullable[str] = UNSET,
         backup_codes: Iterable[str] | None = None,
         public_metadata: Mapping[str, Any] | None = None,
@@ -191,12 +243,8 @@ class MockUsersClient:
         bypass_client_trust: OptionalNullable[bool] = UNSET,
         banned: OptionalNullable[bool] = UNSET,
         locked: OptionalNullable[bool] = UNSET,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.User:
-        """Create a new user."""
+        """Store a user under a chosen ID."""
 
         _ = (
             email_address_identification_status,
@@ -206,96 +254,150 @@ class MockUsersClient:
             password_hasher,
             skip_password_checks,
             skip_password_requirement,
+            skip_restriction_checks,
             totp_secret,
             backup_codes,
             skip_legal_checks,
             skip_user_requirement,
-            created_at,
-            bypass_client_trust,
-            retries,
-            server_url,
-            timeout_ms,
-            http_headers,
         )
 
-        email_address = list(email_address) if email_address is not None else None
-        phone_number = list(phone_number) if phone_number is not None else None
+        email_addresses = list(email_address or [])
+        phone_numbers = list(phone_number or [])
 
-        if email_address:
-            for email in email_address:
-                if email.lower() in self._emails:
-                    raise _create_email_exists_error(email)
+        if user_id in self._users:
+            raise ValueError(USER_ID_EXISTS_MESSAGE.format(user_id=user_id))
 
-        legal_accepted_at_ms = resolve_rfc3339_epoch_ms(legal_accepted_at, field="legal_accepted_at")
+        if any(email.lower() in self._emails for email in email_addresses):
+            raise create_email_exists_error()
 
-        user_id = generate_clerk_id("user")
-        email_objects: list[MockEmailAddress] = []
-        primary_email_id: str | None = None
+        email_objects = [
+            MockEmailAddress.create(email, generate_clerk_id("idn")) for email in email_addresses
+        ]
 
-        if email_address:
-            for index, email in enumerate(email_address):
-                email_id = generate_clerk_id("idn")
-                email_obj = MockEmailAddress.create(email=email, email_id=email_id)
-                email_objects.append(email_obj)
-                self._emails[email.lower()] = user_id
-
-                if index == 0:
-                    primary_email_id = email_id
-
-        phone_objects: list[MockPhoneNumber] = []
-        primary_phone_id: str | None = None
-
-        if phone_number:
-            for index, phone in enumerate(phone_number):
-                phone_id = generate_clerk_id("idn")
-                phone_obj = MockPhoneNumber.create(phone=phone, phone_id=phone_id)
-                phone_objects.append(phone_obj)
-
-                if index == 0:
-                    primary_phone_id = phone_id
+        phone_objects = [MockPhoneNumber.create(phone, generate_clerk_id("idn")) for phone in phone_numbers]
+        resolved_delete_self_enabled = resolve_optional_nullable(delete_self_enabled)
+        resolved_create_organization_enabled = resolve_optional_nullable(create_organization_enabled)
+        resolved_created_at = resolve_rfc3339_epoch_ms(created_at, field="created_at")
+        stored_at = clerk_milliseconds(datetime.now())
 
         user = MockUser(
             id=user_id,
             external_id=resolve_optional_nullable(external_id),
-            primary_email_address_id=primary_email_id,
-            primary_phone_number_id=primary_phone_id,
+            primary_email_address_id=email_objects[0].id if email_objects else None,
+            primary_phone_number_id=phone_objects[0].id if phone_objects else None,
             username=resolve_optional_nullable(username),
             first_name=resolve_optional_nullable(first_name),
             last_name=resolve_optional_nullable(last_name),
             locale=resolve_optional_nullable(locale),
+            timezone=resolve_optional_nullable(timezone),
             email_addresses=email_objects,
             phone_numbers=phone_objects,
             password_enabled=resolve_optional_nullable(password) is not None,
             public_metadata=public_metadata or {},
             private_metadata=private_metadata or {},
             unsafe_metadata=unsafe_metadata or {},
-            delete_self_enabled=resolve_optional_nullable(delete_self_enabled) or True,
-            create_organization_enabled=resolve_optional_nullable(create_organization_enabled) or True,
+            delete_self_enabled=(
+                True if resolved_delete_self_enabled is None else resolved_delete_self_enabled
+            ),
+            create_organization_enabled=(
+                True if resolved_create_organization_enabled is None else resolved_create_organization_enabled
+            ),
             create_organizations_limit=resolve_optional_nullable(create_organizations_limit),
-            legal_accepted_at=legal_accepted_at_ms,
+            legal_accepted_at=resolve_rfc3339_epoch_ms(legal_accepted_at, field="legal_accepted_at"),
             bypass_client_trust=resolve_optional_nullable(bypass_client_trust) or False,
             banned=resolve_optional_nullable(banned) or False,
             locked=resolve_optional_nullable(locked) or False,
+            created_at=stored_at if resolved_created_at is None else resolved_created_at,
+            updated_at=stored_at,
         )
 
         self._users[user_id] = user
+        self._emails.update((email.lower(), user_id) for email in email_addresses)
 
-        return user
+        return models.User.model_validate_json(user.model_dump_json(by_alias=True))
+
+    def create(
+        self,
+        *,
+        external_id: OptionalNullable[str] = UNSET,
+        first_name: OptionalNullable[str] = UNSET,
+        last_name: OptionalNullable[str] = UNSET,
+        locale: OptionalNullable[str] = UNSET,
+        timezone: OptionalNullable[str] = UNSET,
+        email_address: Iterable[str] | None = None,
+        email_address_identification_status: Iterable[models.EmailAddressIdentificationStatus] | None = None,
+        phone_number: Iterable[str] | None = None,
+        phone_number_identification_status: Iterable[models.PhoneNumberIdentificationStatus] | None = None,
+        web3_wallet: Iterable[str] | None = None,
+        username: OptionalNullable[str] = UNSET,
+        password: OptionalNullable[str] = UNSET,
+        password_digest: OptionalNullable[str] = UNSET,
+        password_hasher: str | None = None,
+        skip_password_checks: OptionalNullable[bool] = UNSET,
+        skip_password_requirement: OptionalNullable[bool] = UNSET,
+        skip_restriction_checks: OptionalNullable[bool] = UNSET,
+        totp_secret: OptionalNullable[str] = UNSET,
+        backup_codes: Iterable[str] | None = None,
+        public_metadata: Mapping[str, Any] | None = None,
+        private_metadata: Mapping[str, Any] | None = None,
+        unsafe_metadata: Mapping[str, Any] | None = None,
+        delete_self_enabled: OptionalNullable[bool] = UNSET,
+        legal_accepted_at: OptionalNullable[str] = UNSET,
+        skip_legal_checks: OptionalNullable[bool] = UNSET,
+        skip_user_requirement: OptionalNullable[bool] = UNSET,
+        create_organization_enabled: OptionalNullable[bool] = UNSET,
+        create_organizations_limit: OptionalNullable[int] = UNSET,
+        created_at: OptionalNullable[str] = UNSET,
+        bypass_client_trust: OptionalNullable[bool] = UNSET,
+        banned: OptionalNullable[bool] = UNSET,
+        locked: OptionalNullable[bool] = UNSET,
+    ) -> models.User:
+        """Create a new user."""
+
+        return self.add(
+            generate_clerk_id("user"),
+            external_id=external_id,
+            first_name=first_name,
+            last_name=last_name,
+            locale=locale,
+            timezone=timezone,
+            email_address=email_address,
+            email_address_identification_status=email_address_identification_status,
+            phone_number=phone_number,
+            phone_number_identification_status=phone_number_identification_status,
+            web3_wallet=web3_wallet,
+            username=username,
+            password=password,
+            password_digest=password_digest,
+            password_hasher=password_hasher,
+            skip_password_checks=skip_password_checks,
+            skip_password_requirement=skip_password_requirement,
+            skip_restriction_checks=skip_restriction_checks,
+            totp_secret=totp_secret,
+            backup_codes=backup_codes,
+            public_metadata=public_metadata,
+            private_metadata=private_metadata,
+            unsafe_metadata=unsafe_metadata,
+            delete_self_enabled=delete_self_enabled,
+            legal_accepted_at=legal_accepted_at,
+            skip_legal_checks=skip_legal_checks,
+            skip_user_requirement=skip_user_requirement,
+            create_organization_enabled=create_organization_enabled,
+            create_organizations_limit=create_organizations_limit,
+            created_at=created_at,
+            bypass_client_trust=bypass_client_trust,
+            banned=banned,
+            locked=locked,
+        )
 
     def get(
         self,
         *,
         user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.User:
         """Get a user by ID."""
 
-        _ = retries, server_url, timeout_ms, http_headers
-
-        return self._get_user_or_error(user_id)
+        return self.get_user_or_error(user_id)
 
     def list(
         self,
@@ -303,14 +405,9 @@ class MockUsersClient:
         request: (
             models.GetUserListRequest | models.GetUserListRequestTypedDict
         ) = DEFAULT_GET_USER_LIST_REQUEST,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> List[models.User]:
         """List users with optional filters."""
 
-        _ = retries, server_url, timeout_ms, http_headers
         users = list(self._users.values())
 
         email_address = get_request_value(request, "email_address")
@@ -371,17 +468,13 @@ class MockUsersClient:
 
         if organization_id:
             organization_id_set = set(organization_id)
-            users = [
-                user
-                for user in users
-                if any(
-                    membership.organization_id in organization_id_set
-                    for membership in self._memberships.get(
-                        user.id,
-                        MockOrganizationMembershipsResponse(data=[], total_count=0),
-                    ).data
-                )
-            ]
+            member_ids = {
+                membership.user_id
+                for membership in self._organizations.list_memberships()
+                if membership.organization_id in organization_id_set
+            }
+
+            users = [user for user in users if user.id in member_ids]
 
         if query:
             query_lower = query.lower()
@@ -479,6 +572,7 @@ class MockUsersClient:
         first_name: OptionalNullable[str] = UNSET,
         last_name: OptionalNullable[str] = UNSET,
         locale: OptionalNullable[str] = UNSET,
+        timezone: OptionalNullable[str] = UNSET,
         primary_email_address_id: OptionalNullable[str] = UNSET,
         notify_primary_email_address_changed: OptionalNullable[bool] = False,
         primary_phone_number_id: OptionalNullable[str] = UNSET,
@@ -490,6 +584,7 @@ class MockUsersClient:
         password_hasher: str | None = None,
         skip_password_checks: OptionalNullable[bool] = UNSET,
         sign_out_of_other_sessions: OptionalNullable[bool] = UNSET,
+        reset_client_trust: OptionalNullable[bool] = UNSET,
         totp_secret: OptionalNullable[str] = UNSET,
         backup_codes: Iterable[str] | None = None,
         delete_self_enabled: OptionalNullable[bool] = UNSET,
@@ -499,10 +594,6 @@ class MockUsersClient:
         create_organizations_limit: OptionalNullable[int] = UNSET,
         created_at: OptionalNullable[str] = UNSET,
         bypass_client_trust: OptionalNullable[bool] = UNSET,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.User:
         """Update a user by ID."""
 
@@ -513,19 +604,25 @@ class MockUsersClient:
             password_digest,
             password_hasher,
             skip_password_checks,
-            sign_out_of_other_sessions,
             totp_secret,
             backup_codes,
             skip_legal_checks,
-            created_at,
             bypass_client_trust,
-            retries,
-            server_url,
-            timeout_ms,
-            http_headers,
         )
 
-        self._get_user_or_error(user_id)
+        self.get_user_or_error(user_id)
+
+        if resolve_optional_nullable(reset_client_trust) and (
+            resolve_optional_nullable(password) is None
+            or not resolve_optional_nullable(sign_out_of_other_sessions)
+        ):
+            raise create_clerk_error(
+                status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+                response_text=RESET_CLIENT_TRUST_MESSAGE,
+                code=ClerkErrorCode.INVALID_VALUE,
+                message=RESET_CLIENT_TRUST_MESSAGE,
+            )
+
         update_data = {
             "external_id": resolve_optional_nullable(external_id),
             "first_name": resolve_optional_nullable(first_name),
@@ -538,35 +635,113 @@ class MockUsersClient:
             "create_organization_enabled": resolve_optional_nullable(create_organization_enabled),
             "create_organizations_limit": resolve_optional_nullable(create_organizations_limit),
             "legal_accepted_at": resolve_rfc3339_epoch_ms(legal_accepted_at, field="legal_accepted_at"),
+            "created_at": resolve_rfc3339_epoch_ms(created_at, field="created_at"),
             "bypass_client_trust": resolve_optional_nullable(bypass_client_trust),
         }
         update_data = {key: value for key, value in update_data.items() if value is not None}
 
+        if timezone is not UNSET:
+            update_data["timezone"] = timezone
+
         if resolve_optional_nullable(password) is not None:
             update_data["password_enabled"] = True
 
-        return self._update_user(user_id, **update_data)
+        updated = self._update_user(user_id, **update_data)
+
+        if resolve_optional_nullable(sign_out_of_other_sessions):
+            self.sessions.end_user_sessions(user_id, models.Status.REVOKED)
+
+        return updated
 
     def delete(
         self,
         *,
         user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.DeletedObject:
         """Delete a user by ID."""
 
-        _ = retries, server_url, timeout_ms, http_headers
-
-        user = self._get_user_or_error(user_id)
+        user = self.get_user_or_error(user_id)
         self._users.pop(user_id)
 
         for email in user.email_addresses:
             self._emails.pop(email.email_address.lower(), None)
 
+        self._biometric_credentials.pop(user_id, None)
+        self._organizations.remove_memberships(user_id=user_id)
+        self.sessions.end_user_sessions(user_id, models.Status.REMOVED)
+
         return models.DeletedObject(object="user", deleted=True, id=user.id)
+
+    def merge(
+        self,
+        *,
+        user_id: str,
+        from_user_id: str,
+        dry_run: bool | None = False,
+    ) -> models.MergeUserResponseBody:
+        """Merge another user into a user, deleting the other user."""
+
+        user = self.get_user_or_error(user_id)
+        from_user = self.get_user_or_error(from_user_id)
+        refusals = {
+            "user_banned": user.banned,
+            "from_user_banned": from_user.banned,
+            "same_user": user_id == from_user_id,
+        }
+
+        reasons = [reason for reason, applies in refusals.items() if applies]
+
+        if reasons:
+            raise create_clerk_error(
+                status_code=HTTPStatus.CONFLICT,
+                response_text=USER_MERGE_NOT_ALLOWED_MESSAGE,
+                code=ClerkErrorCode.USER_MERGE_NOT_ALLOWED,
+                message=USER_MERGE_NOT_ALLOWED_MESSAGE,
+                meta={"reasons": reasons},
+            )
+
+        merged = user.model_copy(
+            update={
+                "first_name": user.first_name or from_user.first_name,
+                "last_name": user.last_name or from_user.last_name,
+                "external_id": user.external_id or from_user.external_id,
+                "has_image": user.has_image or from_user.has_image,
+                "image_url": user.image_url if user.has_image else from_user.image_url,
+                "profile_image_url": (
+                    user.profile_image_url if user.has_image else from_user.profile_image_url
+                ),
+                "password_enabled": user.password_enabled or from_user.password_enabled,
+                "totp_enabled": user.totp_enabled or from_user.totp_enabled,
+                "backup_code_enabled": user.backup_code_enabled or from_user.backup_code_enabled,
+                "two_factor_enabled": user.two_factor_enabled or from_user.two_factor_enabled,
+                "email_addresses": [*user.email_addresses, *from_user.email_addresses],
+                "phone_numbers": [*user.phone_numbers, *from_user.phone_numbers],
+                "web3_wallets": [*user.web3_wallets, *from_user.web3_wallets],
+                "passkeys": [*user.passkeys, *from_user.passkeys],
+                "external_accounts": [*user.external_accounts, *from_user.external_accounts],
+                "primary_email_address_id": user.primary_email_address_id
+                or from_user.primary_email_address_id,
+                "primary_phone_number_id": user.primary_phone_number_id or from_user.primary_phone_number_id,
+                "primary_web3_wallet_id": user.primary_web3_wallet_id or from_user.primary_web3_wallet_id,
+                "public_metadata": {**from_user.public_metadata, **user.public_metadata},
+                "private_metadata": {**from_user.private_metadata, **user.private_metadata},
+                "unsafe_metadata": {**from_user.unsafe_metadata, **user.unsafe_metadata},
+                "updated_at": clerk_milliseconds(datetime.now()),
+            }
+        )
+
+        if not dry_run:
+            self.organization_memberships.move_user(from_user_id, user_id)
+            self.sessions.end_user_sessions(from_user_id, models.Status.REVOKED)
+            self._biometric_credentials.pop(from_user_id, None)
+            self._users.pop(from_user_id)
+            self._users[user_id] = merged
+            self._emails.update((email.email_address.lower(), user_id) for email in from_user.email_addresses)
+
+        return models.MergeUserResponseBody(
+            user=models.User.model_validate_json(merged.model_dump_json(by_alias=True)),
+            deleted_user=models.User.model_validate_json(from_user.model_dump_json(by_alias=True)),
+        )
 
     def count(
         self,
@@ -574,14 +749,9 @@ class MockUsersClient:
         request: (
             models.GetUsersCountRequest | models.GetUsersCountRequestTypedDict
         ) = DEFAULT_GET_USERS_COUNT_REQUEST,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.TotalCount:
         """Count users matching the filters."""
 
-        _ = retries, server_url, timeout_ms, http_headers
         users = self.list(
             request=models.GetUserListRequest(
                 email_address=get_request_value(request, "email_address"),
@@ -611,47 +781,28 @@ class MockUsersClient:
             total_count=len(users),
         )
 
-    def set_organization_memberships(
-        self,
-        user_id: str,
-        memberships: MockOrganizationMembershipsResponse,
-    ) -> None:
-        """Configure organization memberships for a user."""
-
-        self._memberships[user_id] = memberships
-
     def get_organization_memberships(
         self,
         *,
         user_id: str,
         limit: int | None = 10,
         offset: int | None = 0,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.OrganizationMemberships:
-        """Get organization memberships for a user (sync version)."""
+        """List the organization memberships of a user."""
 
-        _ = limit, offset, retries, server_url, timeout_ms, http_headers
+        memberships = [
+            self.organization_memberships.present(membership)
+            for membership in self._organizations.list_memberships(user_id=user_id)
+        ]
 
-        return self._memberships.get(
-            user_id,
-            MockOrganizationMembershipsResponse(data=[], total_count=0),
-        )
+        return self.organization_memberships.page(memberships, limit, offset)
 
     def ban(
         self,
         *,
         user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.User:
         """Ban a user."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         return self._update_user(user_id, banned=True)
 
@@ -659,14 +810,8 @@ class MockUsersClient:
         self,
         *,
         user_ids: Iterable[str],
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> List[models.User]:
         """Ban multiple users."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         return [self.ban(user_id=user_id) for user_id in user_ids]
 
@@ -674,14 +819,8 @@ class MockUsersClient:
         self,
         *,
         user_ids: Iterable[str],
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> List[models.User]:
         """Unban multiple users."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         return [self.unban(user_id=user_id) for user_id in user_ids]
 
@@ -689,14 +828,9 @@ class MockUsersClient:
         self,
         *,
         user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.DeleteBackupCodeResponseBody:
         """Delete a user's backup codes."""
 
-        _ = retries, server_url, timeout_ms, http_headers
         self._update_user(user_id, backup_code_enabled=False)
 
         return models.DeleteBackupCodeResponseBody(user_id=user_id)
@@ -706,14 +840,8 @@ class MockUsersClient:
         *,
         user_id: str,
         external_account_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.DeletedObject:
         """Delete an external account from a user."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         return self._delete_identifiable_items(
             user_id=user_id,
@@ -726,14 +854,8 @@ class MockUsersClient:
         *,
         user_id: str,
         passkey_identification_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.DeletedObject:
         """Delete a passkey from a user."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         return self._delete_identifiable_items(
             user_id=user_id,
@@ -745,14 +867,8 @@ class MockUsersClient:
         self,
         *,
         user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.User:
         """Delete a user's profile image."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         return self._update_user(
             user_id,
@@ -765,14 +881,9 @@ class MockUsersClient:
         self,
         *,
         user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.DeleteTOTPResponseBody:
         """Delete a user's TOTP secret."""
 
-        _ = retries, server_url, timeout_ms, http_headers
         self._update_user(user_id, totp_enabled=False)
 
         return models.DeleteTOTPResponseBody(user_id=user_id)
@@ -782,14 +893,8 @@ class MockUsersClient:
         *,
         user_id: str,
         web3_wallet_identification_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.DeletedObject:
         """Delete a web3 wallet from a user."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         return self._delete_identifiable_items(
             user_id=user_id,
@@ -801,14 +906,9 @@ class MockUsersClient:
         self,
         *,
         user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.DisableMFAResponseBody:
         """Disable MFA for a user."""
 
-        _ = retries, server_url, timeout_ms, http_headers
         self._update_user(
             user_id,
             two_factor_enabled=False,
@@ -818,33 +918,14 @@ class MockUsersClient:
 
         return models.DisableMFAResponseBody(user_id=user_id)
 
-    def do_request(
-        self,
-        hook_ctx: HookContext,
-        request: httpx.Request,
-        is_error_status_code: Callable[[int], bool],
-        stream: bool = False,
-        retry_config: Tuple[utils.RetryConfig, List[str]] | None = None,
-    ) -> httpx.Response:
-        """Return a generic successful response for low-level SDK hooks."""
-
-        _ = hook_ctx, request, is_error_status_code, stream, retry_config
-
-        return build_http_response()
-
     def get_billing_subscription(
         self,
         *,
         user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.CommerceSubscription:
         """Return a placeholder billing subscription for a user."""
 
-        _ = retries, server_url, timeout_ms, http_headers
-        self._get_user_or_error(user_id)
+        self.get_user_or_error(user_id)
 
         return build_commerce_subscription(payer_id=user_id)
 
@@ -854,19 +935,17 @@ class MockUsersClient:
         order_by: str | None = None,
         limit: int | None = 10,
         offset: int | None = 0,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.OrganizationMemberships:
-        """List organization memberships configured on this mock instance."""
+        """List every organization membership of the instance."""
 
-        _ = order_by, retries, server_url, timeout_ms, http_headers
+        _ = order_by
 
-        return self._build_instance_organization_memberships_response(
-            limit=limit,
-            offset=offset,
-        )
+        memberships = [
+            self.organization_memberships.present(membership)
+            for membership in self._organizations.list_memberships()
+        ]
+
+        return self.organization_memberships.page(memberships, limit, offset)
 
     def get_o_auth_access_token(
         self,
@@ -876,15 +955,10 @@ class MockUsersClient:
         paginated: bool | None = None,
         limit: int | None = 10,
         offset: int | None = 0,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> List[models.OAuthAccessToken]:
         """Return a placeholder OAuth access token."""
 
-        _ = paginated, limit, offset, retries, server_url, timeout_ms, http_headers
-        self._get_user_or_error(user_id)
+        self.get_user_or_error(user_id)
 
         return [_build_oauth_access_token(user_id=user_id, provider=provider)]
 
@@ -895,15 +969,10 @@ class MockUsersClient:
         limit: int | None = 10,
         offset: int | None = 0,
         status: models.UsersGetOrganizationInvitationsQueryParamStatus | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.OrganizationInvitationsWithPublicOrganizationData:
         """Return the organization invitations for a user."""
 
-        _ = limit, offset, status, retries, server_url, timeout_ms, http_headers
-        self._get_user_or_error(user_id)
+        self.get_user_or_error(user_id)
 
         return _build_empty_organization_invitations()
 
@@ -911,14 +980,8 @@ class MockUsersClient:
         self,
         *,
         user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.User:
         """Lock a user."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         return self._update_user(user_id, locked=True)
 
@@ -927,14 +990,9 @@ class MockUsersClient:
         *,
         user_id: str,
         file: models.File | models.FileTypedDict | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.User:
         """Set a user's profile image."""
 
-        _ = retries, server_url, timeout_ms, http_headers
         image_name = get_request_value(file or {}, "name") or "profile-image"
         image_url = f"https://img.clerk.mock/{user_id}/{image_name}"
 
@@ -949,14 +1007,8 @@ class MockUsersClient:
         self,
         *,
         user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.User:
         """Unban a user."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         return self._update_user(user_id, banned=False)
 
@@ -964,14 +1016,8 @@ class MockUsersClient:
         self,
         *,
         user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.User:
         """Unlock a user."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         return self._update_user(user_id, locked=False, lockout_expires_in_seconds=None)
 
@@ -982,15 +1028,10 @@ class MockUsersClient:
         public_metadata: Mapping[str, Any] | None = None,
         private_metadata: Mapping[str, Any] | None = None,
         unsafe_metadata: Mapping[str, Any] | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.User:
         """Merge metadata into a user."""
 
-        _ = retries, server_url, timeout_ms, http_headers
-        user = self._get_user_or_error(user_id)
+        user = self.get_user_or_error(user_id)
         update_data: dict[str, Any] = {}
 
         if public_metadata is not None:
@@ -1009,15 +1050,11 @@ class MockUsersClient:
         *,
         user_id: str,
         password: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
+        honor_lockout: bool | None = False,
     ) -> models.VerifyPasswordResponseBody:
         """Verify a password against the stored user state."""
 
-        _ = retries, server_url, timeout_ms, http_headers
-        user = self._get_user_or_error(user_id)
+        user = self.get_unlocked_user_or_error(user_id, honor_lockout=bool(honor_lockout))
 
         return models.VerifyPasswordResponseBody(
             verified=user.password_enabled and bool(password),
@@ -1028,719 +1065,120 @@ class MockUsersClient:
         *,
         user_id: str,
         code: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
+        honor_lockout: bool | None = False,
     ) -> models.VerifyTOTPResponseBody:
         """Verify a TOTP code against the stored user state."""
 
-        _ = retries, server_url, timeout_ms, http_headers
-        user = self._get_user_or_error(user_id)
+        user = self.get_unlocked_user_or_error(user_id, honor_lockout=bool(honor_lockout))
 
         return models.VerifyTOTPResponseBody(
             verified=user.totp_enabled and bool(code),
             code_type=CodeType.TOTP,
         )
 
-    async def get_organization_memberships_async(
+    def list_trusted_devices(
         self,
         *,
         user_id: str,
-        limit: int | None = 10,
-        offset: int | None = 0,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.OrganizationMemberships:
-        """Get organization memberships for a user (async version)."""
+    ) -> models.TrustedDeviceList:
+        """List a user's trusted devices."""
 
-        return self.get_organization_memberships(
-            user_id=user_id,
-            limit=limit,
-            offset=offset,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
+        credentials = self.list_biometric_credentials(user_id=user_id)
+
+        return models.TrustedDeviceList.model_validate(credentials.model_dump(by_alias=True))
+
+    def list_biometric_credentials(
+        self,
+        *,
+        user_id: str,
+    ) -> models.BiometricCredentialList:
+        """List a user's active biometric credentials."""
+
+        self.get_user_or_error(user_id)
+
+        credentials = list(self._biometric_credentials.get(user_id, {}).values())
+
+        return models.BiometricCredentialList(data=credentials, total_count=len(credentials))
+
+    def add_biometric_credential(
+        self,
+        user_id: str,
+        platform: models.BiometricCredentialPlatform = models.BiometricCredentialPlatform.IOS,
+        name: str | None = None,
+    ) -> models.BiometricCredential:
+        """Enroll an active biometric credential for a user."""
+
+        self.get_user_or_error(user_id)
+
+        enrolled_at = clerk_milliseconds(datetime.now())
+        credential = models.BiometricCredential(
+            object=models.BiometricCredentialObject.TRUSTED_DEVICE,
+            id=generate_clerk_id("td"),
+            platform=platform,
+            app_identifier=BIOMETRIC_CREDENTIAL_APP_IDENTIFIER,
+            name=name,
+            algorithm=models.BiometricCredentialAlgorithm.ES256,
+            status=models.BiometricCredentialStatus.ACTIVE,
+            created_at=enrolled_at,
+            updated_at=enrolled_at,
         )
 
-    async def ban_async(
+        self._biometric_credentials.setdefault(user_id, {})[credential.id] = credential
+
+        return credential
+
+    def remove_password(
         self,
         *,
         user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
+        sign_out_of_other_sessions: bool | None = False,
     ) -> models.User:
-        """Async version of ban."""
+        """Remove a user's password."""
 
-        return self.ban(
-            user_id=user_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
+        updated = self._update_user(user_id, password_enabled=False)
 
-    async def bulk_ban_async(
-        self,
-        *,
-        user_ids: Iterable[str],
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> List[models.User]:
-        """Async version of bulk_ban."""
+        if sign_out_of_other_sessions:
+            self.sessions.end_user_sessions(user_id, models.Status.REVOKED)
 
-        return self.bulk_ban(
-            user_ids=user_ids,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
+        return updated
 
-    async def bulk_unban_async(
-        self,
-        *,
-        user_ids: Iterable[str],
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> List[models.User]:
-        """Async version of bulk_unban."""
-
-        return self.bulk_unban(
-            user_ids=user_ids,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def delete_backup_codes_async(
+    def revoke_trusted_device(
         self,
         *,
         user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.DeleteBackupCodeResponseBody:
-        """Async version of delete_backup_codes."""
+        trusted_device_id: str,
+    ) -> models.TrustedDevice:
+        """Revoke a user's trusted device."""
 
-        return self.delete_backup_codes(
-            user_id=user_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
+        revoked = self.revoke_biometric_credential(user_id=user_id, biometric_credential_id=trusted_device_id)
 
-    async def delete_external_account_async(
+        return models.TrustedDevice.model_validate(revoked.model_dump(by_alias=True))
+
+    def revoke_biometric_credential(
         self,
         *,
         user_id: str,
-        external_account_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.DeletedObject:
-        """Async version of delete_external_account."""
+        biometric_credential_id: str,
+    ) -> models.BiometricCredential:
+        """Revoke a user's active biometric credential."""
 
-        return self.delete_external_account(
-            user_id=user_id,
-            external_account_id=external_account_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
+        self.get_user_or_error(user_id)
 
-    async def delete_passkey_async(
-        self,
-        *,
-        user_id: str,
-        passkey_identification_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.DeletedObject:
-        """Async version of delete_passkey."""
+        credential = self._biometric_credentials.get(user_id, {}).pop(biometric_credential_id, None)
 
-        return self.delete_passkey(
-            user_id=user_id,
-            passkey_identification_id=passkey_identification_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
+        if credential is None:
+            raise create_clerk_not_found_error(
+                resource="Biometric credential", identifier=biometric_credential_id
+            )
 
-    async def delete_profile_image_async(
-        self,
-        *,
-        user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.User:
-        """Async version of delete_profile_image."""
+        revoked_at = clerk_milliseconds(datetime.now())
 
-        return self.delete_profile_image(
-            user_id=user_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def delete_totp_async(
-        self,
-        *,
-        user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.DeleteTOTPResponseBody:
-        """Async version of delete_totp."""
-
-        return self.delete_totp(
-            user_id=user_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def delete_web3_wallet_async(
-        self,
-        *,
-        user_id: str,
-        web3_wallet_identification_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.DeletedObject:
-        """Async version of delete_web3_wallet."""
-
-        return self.delete_web3_wallet(
-            user_id=user_id,
-            web3_wallet_identification_id=web3_wallet_identification_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def disable_mfa_async(
-        self,
-        *,
-        user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.DisableMFAResponseBody:
-        """Async version of disable_mfa."""
-
-        return self.disable_mfa(
-            user_id=user_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def do_request_async(
-        self,
-        hook_ctx: HookContext,
-        request: httpx.Request,
-        is_error_status_code: Callable[[int], bool],
-        stream: bool = False,
-        retry_config: Tuple[utils.RetryConfig, List[str]] | None = None,
-    ) -> httpx.Response:
-        """Async version of do_request."""
-
-        return self.do_request(
-            hook_ctx,
-            request,
-            is_error_status_code,
-            stream=stream,
-            retry_config=retry_config,
-        )
-
-    async def get_billing_subscription_async(
-        self,
-        *,
-        user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.CommerceSubscription:
-        """Async version of get_billing_subscription."""
-
-        return self.get_billing_subscription(
-            user_id=user_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def get_instance_organization_memberships_async(
-        self,
-        *,
-        order_by: str | None = None,
-        limit: int | None = 10,
-        offset: int | None = 0,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.OrganizationMemberships:
-        """Async version of get_instance_organization_memberships."""
-
-        return self.get_instance_organization_memberships(
-            order_by=order_by,
-            limit=limit,
-            offset=offset,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def get_o_auth_access_token_async(
-        self,
-        *,
-        user_id: str,
-        provider: str,
-        paginated: bool | None = None,
-        limit: int | None = 10,
-        offset: int | None = 0,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> List[models.OAuthAccessToken]:
-        """Async version of get_o_auth_access_token."""
-
-        return self.get_o_auth_access_token(
-            user_id=user_id,
-            provider=provider,
-            paginated=paginated,
-            limit=limit,
-            offset=offset,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def get_organization_invitations_async(
-        self,
-        *,
-        user_id: str,
-        limit: int | None = 10,
-        offset: int | None = 0,
-        status: models.UsersGetOrganizationInvitationsQueryParamStatus | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.OrganizationInvitationsWithPublicOrganizationData:
-        """Async version of get_organization_invitations."""
-
-        return self.get_organization_invitations(
-            user_id=user_id,
-            limit=limit,
-            offset=offset,
-            status=status,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def lock_async(
-        self,
-        *,
-        user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.User:
-        """Async version of lock."""
-
-        return self.lock(
-            user_id=user_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def set_profile_image_async(
-        self,
-        *,
-        user_id: str,
-        file: models.File | models.FileTypedDict | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.User:
-        """Async version of set_profile_image."""
-
-        return self.set_profile_image(
-            user_id=user_id,
-            file=file,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def unban_async(
-        self,
-        *,
-        user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.User:
-        """Async version of unban."""
-
-        return self.unban(
-            user_id=user_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def unlock_async(
-        self,
-        *,
-        user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.User:
-        """Async version of unlock."""
-
-        return self.unlock(
-            user_id=user_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def update_metadata_async(
-        self,
-        *,
-        user_id: str,
-        public_metadata: Mapping[str, Any] | None = None,
-        private_metadata: Mapping[str, Any] | None = None,
-        unsafe_metadata: Mapping[str, Any] | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.User:
-        """Async version of update_metadata."""
-
-        return self.update_metadata(
-            user_id=user_id,
-            public_metadata=public_metadata,
-            private_metadata=private_metadata,
-            unsafe_metadata=unsafe_metadata,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def verify_password_async(
-        self,
-        *,
-        user_id: str,
-        password: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.VerifyPasswordResponseBody:
-        """Async version of verify_password."""
-
-        return self.verify_password(
-            user_id=user_id,
-            password=password,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def verify_totp_async(
-        self,
-        *,
-        user_id: str,
-        code: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.VerifyTOTPResponseBody:
-        """Async version of verify_totp."""
-
-        return self.verify_totp(
-            user_id=user_id,
-            code=code,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def create_async(
-        self,
-        *,
-        external_id: OptionalNullable[str] = UNSET,
-        first_name: OptionalNullable[str] = UNSET,
-        last_name: OptionalNullable[str] = UNSET,
-        locale: OptionalNullable[str] = UNSET,
-        email_address: Iterable[str] | None = None,
-        email_address_identification_status: Iterable[models.EmailAddressIdentificationStatus] | None = None,
-        phone_number: Iterable[str] | None = None,
-        phone_number_identification_status: Iterable[models.PhoneNumberIdentificationStatus] | None = None,
-        web3_wallet: Iterable[str] | None = None,
-        username: OptionalNullable[str] = UNSET,
-        password: OptionalNullable[str] = UNSET,
-        password_digest: OptionalNullable[str] = UNSET,
-        password_hasher: str | None = None,
-        skip_password_checks: OptionalNullable[bool] = UNSET,
-        skip_password_requirement: OptionalNullable[bool] = UNSET,
-        totp_secret: OptionalNullable[str] = UNSET,
-        backup_codes: Iterable[str] | None = None,
-        public_metadata: Mapping[str, Any] | None = None,
-        private_metadata: Mapping[str, Any] | None = None,
-        unsafe_metadata: Mapping[str, Any] | None = None,
-        delete_self_enabled: OptionalNullable[bool] = UNSET,
-        legal_accepted_at: OptionalNullable[str] = UNSET,
-        skip_legal_checks: OptionalNullable[bool] = UNSET,
-        skip_user_requirement: OptionalNullable[bool] = UNSET,
-        create_organization_enabled: OptionalNullable[bool] = UNSET,
-        create_organizations_limit: OptionalNullable[int] = UNSET,
-        created_at: OptionalNullable[str] = UNSET,
-        bypass_client_trust: OptionalNullable[bool] = UNSET,
-        banned: OptionalNullable[bool] = UNSET,
-        locked: OptionalNullable[bool] = UNSET,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.User:
-        """Async version of create."""
-
-        return self.create(
-            external_id=external_id,
-            first_name=first_name,
-            last_name=last_name,
-            locale=locale,
-            email_address=email_address,
-            email_address_identification_status=email_address_identification_status,
-            phone_number=phone_number,
-            phone_number_identification_status=phone_number_identification_status,
-            web3_wallet=web3_wallet,
-            username=username,
-            password=password,
-            password_digest=password_digest,
-            password_hasher=password_hasher,
-            skip_password_checks=skip_password_checks,
-            skip_password_requirement=skip_password_requirement,
-            totp_secret=totp_secret,
-            backup_codes=backup_codes,
-            public_metadata=public_metadata,
-            private_metadata=private_metadata,
-            unsafe_metadata=unsafe_metadata,
-            delete_self_enabled=delete_self_enabled,
-            legal_accepted_at=legal_accepted_at,
-            skip_legal_checks=skip_legal_checks,
-            skip_user_requirement=skip_user_requirement,
-            create_organization_enabled=create_organization_enabled,
-            create_organizations_limit=create_organizations_limit,
-            created_at=created_at,
-            bypass_client_trust=bypass_client_trust,
-            banned=banned,
-            locked=locked,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def get_async(
-        self,
-        *,
-        user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.User:
-        """Async version of get."""
-
-        return self.get(
-            user_id=user_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def list_async(
-        self,
-        *,
-        request: (
-            models.GetUserListRequest | models.GetUserListRequestTypedDict
-        ) = DEFAULT_GET_USER_LIST_REQUEST,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> List[models.User]:
-        """Async version of list."""
-
-        return self.list(
-            request=request,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def update_async(
-        self,
-        *,
-        user_id: str,
-        external_id: OptionalNullable[str] = UNSET,
-        first_name: OptionalNullable[str] = UNSET,
-        last_name: OptionalNullable[str] = UNSET,
-        locale: OptionalNullable[str] = UNSET,
-        primary_email_address_id: OptionalNullable[str] = UNSET,
-        notify_primary_email_address_changed: OptionalNullable[bool] = False,
-        primary_phone_number_id: OptionalNullable[str] = UNSET,
-        primary_web3_wallet_id: OptionalNullable[str] = UNSET,
-        username: OptionalNullable[str] = UNSET,
-        profile_image_id: OptionalNullable[str] = UNSET,
-        password: OptionalNullable[str] = UNSET,
-        password_digest: str | None = None,
-        password_hasher: str | None = None,
-        skip_password_checks: OptionalNullable[bool] = UNSET,
-        sign_out_of_other_sessions: OptionalNullable[bool] = UNSET,
-        totp_secret: OptionalNullable[str] = UNSET,
-        backup_codes: Iterable[str] | None = None,
-        delete_self_enabled: OptionalNullable[bool] = UNSET,
-        create_organization_enabled: OptionalNullable[bool] = UNSET,
-        legal_accepted_at: OptionalNullable[str] = UNSET,
-        skip_legal_checks: OptionalNullable[bool] = UNSET,
-        create_organizations_limit: OptionalNullable[int] = UNSET,
-        created_at: OptionalNullable[str] = UNSET,
-        bypass_client_trust: OptionalNullable[bool] = UNSET,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.User:
-        """Async version of update."""
-
-        return self.update(
-            user_id=user_id,
-            external_id=external_id,
-            first_name=first_name,
-            last_name=last_name,
-            locale=locale,
-            primary_email_address_id=primary_email_address_id,
-            notify_primary_email_address_changed=notify_primary_email_address_changed,
-            primary_phone_number_id=primary_phone_number_id,
-            primary_web3_wallet_id=primary_web3_wallet_id,
-            username=username,
-            profile_image_id=profile_image_id,
-            password=password,
-            password_digest=password_digest,
-            password_hasher=password_hasher,
-            skip_password_checks=skip_password_checks,
-            sign_out_of_other_sessions=sign_out_of_other_sessions,
-            totp_secret=totp_secret,
-            backup_codes=backup_codes,
-            delete_self_enabled=delete_self_enabled,
-            create_organization_enabled=create_organization_enabled,
-            legal_accepted_at=legal_accepted_at,
-            skip_legal_checks=skip_legal_checks,
-            create_organizations_limit=create_organizations_limit,
-            created_at=created_at,
-            bypass_client_trust=bypass_client_trust,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def delete_async(
-        self,
-        *,
-        user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.DeletedObject:
-        """Async version of delete."""
-
-        return self.delete(
-            user_id=user_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def count_async(
-        self,
-        *,
-        request: (
-            models.GetUsersCountRequest | models.GetUsersCountRequestTypedDict
-        ) = DEFAULT_GET_USERS_COUNT_REQUEST,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.TotalCount:
-        """Async version of count."""
-
-        return self.count(
-            request=request,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
+        return credential.model_copy(
+            update={
+                "status": models.BiometricCredentialStatus.REVOKED,
+                "revoked_at": revoked_at,
+                "updated_at": revoked_at,
+            }
         )
 
     def adjust_billing_credit_balance(
@@ -1752,15 +1190,10 @@ class MockUsersClient:
         idempotency_key: str,
         currency: str | None = None,
         note: str | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.CommerceCreditLedgerResponse:
         """Adjust a user's billing credit balance."""
 
-        _ = action, idempotency_key, note, retries, server_url, timeout_ms, http_headers
-        self._get_user_or_error(user_id)
+        self.get_user_or_error(user_id)
 
         return build_commerce_credit_ledger_response(
             payer_id=user_id,
@@ -1772,15 +1205,10 @@ class MockUsersClient:
         self,
         *,
         user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.CommerceCreditBalanceResponse:
         """Return a placeholder billing credit balance for a user."""
 
-        _ = retries, server_url, timeout_ms, http_headers
-        self._get_user_or_error(user_id)
+        self.get_user_or_error(user_id)
 
         return build_commerce_credit_balance_response()
 
@@ -1791,15 +1219,10 @@ class MockUsersClient:
         public_metadata: Mapping[str, Any] | None = None,
         private_metadata: Mapping[str, Any] | None = None,
         unsafe_metadata: Mapping[str, Any] | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.User:
         """Replace metadata on a user."""
 
-        _ = retries, server_url, timeout_ms, http_headers
-        self._get_user_or_error(user_id)
+        self.get_user_or_error(user_id)
         update_data: dict[str, Any] = {}
 
         if public_metadata is not None:
@@ -1818,141 +1241,21 @@ class MockUsersClient:
         *,
         user_id: str,
         revoke_all_sessions: OptionalNullable[bool] = UNSET,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.User:
         """Mark a user's password as compromised."""
 
-        _ = revoke_all_sessions, retries, server_url, timeout_ms, http_headers
+        user = self.get_user_or_error(user_id)
 
-        return self._get_user_or_error(user_id)
+        if resolve_optional_nullable(revoke_all_sessions):
+            self.sessions.end_user_sessions(user_id, models.Status.REVOKED)
+
+        return user
 
     def unset_password_compromised(
         self,
         *,
         user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.User:
         """Clear a user's compromised-password flag."""
 
-        _ = retries, server_url, timeout_ms, http_headers
-
-        return self._get_user_or_error(user_id)
-
-    async def adjust_billing_credit_balance_async(
-        self,
-        *,
-        user_id: str,
-        amount: int,
-        action: models.Action,
-        idempotency_key: str,
-        currency: str | None = None,
-        note: str | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.CommerceCreditLedgerResponse:
-        """Async version of adjust_billing_credit_balance."""
-
-        return self.adjust_billing_credit_balance(
-            user_id=user_id,
-            amount=amount,
-            action=action,
-            idempotency_key=idempotency_key,
-            currency=currency,
-            note=note,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def get_billing_credit_balance_async(
-        self,
-        *,
-        user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.CommerceCreditBalanceResponse:
-        """Async version of get_billing_credit_balance."""
-
-        return self.get_billing_credit_balance(
-            user_id=user_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def replace_metadata_async(
-        self,
-        *,
-        user_id: str,
-        public_metadata: Mapping[str, Any] | None = None,
-        private_metadata: Mapping[str, Any] | None = None,
-        unsafe_metadata: Mapping[str, Any] | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.User:
-        """Async version of replace_metadata."""
-
-        return self.replace_metadata(
-            user_id=user_id,
-            public_metadata=public_metadata,
-            private_metadata=private_metadata,
-            unsafe_metadata=unsafe_metadata,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def set_password_compromised_async(
-        self,
-        *,
-        user_id: str,
-        revoke_all_sessions: OptionalNullable[bool] = UNSET,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.User:
-        """Async version of set_password_compromised."""
-
-        return self.set_password_compromised(
-            user_id=user_id,
-            revoke_all_sessions=revoke_all_sessions,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def unset_password_compromised_async(
-        self,
-        *,
-        user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.User:
-        """Async version of unset_password_compromised."""
-
-        return self.unset_password_compromised(
-            user_id=user_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
+        return self.get_user_or_error(user_id)
