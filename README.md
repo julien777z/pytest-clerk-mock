@@ -14,19 +14,6 @@ raises its own errors, while an httpx transport answers from the fixture's in-me
 - The SDK's retry loop on a virtual clock, with each wait in `retry_waits`.
 - Signed Clerk v2 session tokens, a matching public key and an `httpx.Auth` for the active identity.
 
-## Installation
-
-```bash
-pip install pytest-clerk-mock
-```
-
-For code that builds `Clerk()` with its default httpx clients, install the `httpx-mock` extra,
-which brings in [pytest-httpx](https://pypi.org/project/pytest-httpx/):
-
-```bash
-pip install "pytest-clerk-mock[httpx-mock]"
-```
-
 ## Examples
 
 The `mock_clerk` fixture holds the state. `mock_clerk.sdk()` returns a real `Clerk` whose sync and
@@ -61,6 +48,19 @@ def test_default_clients(mock_clerk, httpx_mock):
 
 `create_mock_clerk_fixture(default_user_id, default_org_id, default_org_role, autouse)` builds a
 `mock_clerk` fixture with another starting identity.
+
+## Installation
+
+```bash
+pip install pytest-clerk-mock
+```
+
+For code that builds `Clerk()` with its default httpx clients, install the `httpx-mock` extra,
+which brings in [pytest-httpx](https://pypi.org/project/pytest-httpx/):
+
+```bash
+pip install "pytest-clerk-mock[httpx-mock]"
+```
 
 ## Services And Routes
 
@@ -111,9 +111,10 @@ users, becomes the user's creation time, so a test can seed users who signed up 
 mock_clerk.users.add("user_imported", created_at="2026-01-05T09:30:00Z")
 ```
 
-A failed operation answers with the status and `{"errors": [...]}` body Clerk returns, so the SDK
-raises `ClerkErrors` or `SDKError` exactly as it does against Clerk: for example, an unknown user is a
-404 and a membership in an organization the mock does not hold is refused. A request no route serves
+A failed operation answers with a Clerk `{"errors": [...]}` body and a status the SDK maps for that
+operation, so the SDK raises `ClerkErrors` or `SDKError` itself: for example, an unknown user is a 404
+and a membership in an organization the mock does not hold is refused. Error codes Clerk documents,
+such as `user_locked` and `user_merge_not_allowed`, are the ones the mock sends. A request no route serves
 raises `UnroutedClerkRequestError`, naming its method and path; the SDK does not retry it.
 
 ## Faults And Recorded Requests

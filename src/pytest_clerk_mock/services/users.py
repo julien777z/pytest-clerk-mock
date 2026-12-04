@@ -58,7 +58,7 @@ def create_email_exists_error() -> ClerkErrors:
 
 
 def create_user_locked_error() -> ClerkErrors:
-    """Create the ClerkErrors exception Clerk returns for a locked user when lockout is honored."""
+    """Create the user_locked ClerkErrors exception for a locked user when lockout is honored."""
 
     return create_clerk_error(
         status_code=HTTPStatus.FORBIDDEN,
