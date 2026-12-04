@@ -118,6 +118,18 @@ class TestUserCreate:
         assert user.private_metadata == {"internal_id": "123"}
         assert user.unsafe_metadata == {"preferences": {"theme": "dark"}}
 
+    @pytest.mark.parametrize("enabled", [True, False])
+    def test_create_user_keeps_self_service_flags(
+        self, mock_clerk: MockClerkClient, clerk: Clerk, enabled: bool
+    ) -> None:
+        """Test that the delete-self and create-organization flags read back as created."""
+
+        user = clerk.users.create(delete_self_enabled=enabled, create_organization_enabled=enabled)
+        stored = clerk.users.get(user_id=user.id)
+
+        assert stored.delete_self_enabled is enabled
+        assert stored.create_organization_enabled is enabled
+
     def test_create_user_with_external_id(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """Create a user with external ID."""
 

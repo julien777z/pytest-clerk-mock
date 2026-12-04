@@ -259,6 +259,9 @@ class MockUsersClient:
         ]
 
         phone_objects = [MockPhoneNumber.create(phone, generate_clerk_id("idn")) for phone in phone_numbers]
+        resolved_delete_self_enabled = resolve_optional_nullable(delete_self_enabled)
+        resolved_create_organization_enabled = resolve_optional_nullable(create_organization_enabled)
+
         user = MockUser(
             id=user_id,
             external_id=resolve_optional_nullable(external_id),
@@ -274,8 +277,12 @@ class MockUsersClient:
             public_metadata=public_metadata or {},
             private_metadata=private_metadata or {},
             unsafe_metadata=unsafe_metadata or {},
-            delete_self_enabled=resolve_optional_nullable(delete_self_enabled) or True,
-            create_organization_enabled=resolve_optional_nullable(create_organization_enabled) or True,
+            delete_self_enabled=(
+                True if resolved_delete_self_enabled is None else resolved_delete_self_enabled
+            ),
+            create_organization_enabled=(
+                True if resolved_create_organization_enabled is None else resolved_create_organization_enabled
+            ),
             create_organizations_limit=resolve_optional_nullable(create_organizations_limit),
             legal_accepted_at=resolve_rfc3339_epoch_ms(legal_accepted_at, field="legal_accepted_at"),
             bypass_client_trust=resolve_optional_nullable(bypass_client_trust) or False,
