@@ -1,25 +1,12 @@
 import pytest
 from clerk_backend_api import models
-from pydantic import BaseModel
 
 from pytest_clerk_mock import MockClerkClient
+from tests.models.seed import ClerkSeed
 
 SEED_EMAIL = "seed@example.test"
 OTHER_SEED_EMAIL = "other-seed@example.test"
 SEED_PASSWORD = "seed-password-1"
-
-
-class ClerkSeed(BaseModel):
-    """Identifiers of the records a seeded mock Clerk holds."""
-
-    user_id: str
-    other_user_id: str
-    organization_id: str
-    session_id: str
-    email_address_id: str
-    actor_token_id: str
-    sign_in_token_id: str
-    invitation_id: str
 
 
 @pytest.fixture

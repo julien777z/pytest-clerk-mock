@@ -12,7 +12,8 @@ from pytest_clerk_mock import MockClerkClient, UnroutedClerkRequestError
 from pytest_clerk_mock.models.errors import ClerkErrorCode
 from pytest_clerk_mock.models.transport import ClerkRoute
 from pytest_clerk_mock.transport import ASYNC_METHOD_SUFFIX, CLERK_ROUTES
-from tests.fixtures.seed import SEED_EMAIL, ClerkSeed
+from tests.fixtures.seed import SEED_EMAIL
+from tests.models.seed import ClerkSeed
 from tests.test_cases import route_arguments
 
 USER_LIST_PATH = "/v1/users"
