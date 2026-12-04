@@ -4,6 +4,7 @@ from clerk_backend_api import Clerk
 from clerk_backend_api.models import ClerkErrors, SignInTokenStatus
 
 from pytest_clerk_mock.client import MockClerkClient
+from pytest_clerk_mock.tokens import SESSION_TOKEN_ALGORITHM, SIGN_IN_TICKET_ALGORITHM, sign_in_ticket_secret
 
 
 class TestSignInTokens:
@@ -18,11 +19,21 @@ class TestSignInTokens:
             request={"user_id": user.id, "expires_in_seconds": 300}
         )
 
-        claims = jwt.decode(token.token, mock_clerk.jwt_public_key, algorithms=["RS256"])
+        claims = jwt.decode(token.token, sign_in_ticket_secret(), algorithms=[SIGN_IN_TICKET_ALGORITHM])
 
         assert [issued.token for issued in mock_clerk.sign_in_tokens.issued] == [token.token]
         assert claims["sub"] == user.id
+        assert claims["sid"] == token.id
         assert token.url is not None and token.token in token.url
+
+    def test_ticket_is_not_a_session_token(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """Test that the session token key does not verify a sign-in ticket."""
+
+        user = mock_clerk.users.create(email_address=["ticket@example.test"])
+        token = clerk.sign_in_tokens.create(request={"user_id": user.id})
+
+        with pytest.raises(jwt.InvalidTokenError):
+            jwt.decode(token.token, mock_clerk.jwt_public_key, algorithms=[SESSION_TOKEN_ALGORITHM])
 
     def test_revoked_ticket_reads_back_revoked(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """Test that revoking a ticket marks it revoked."""

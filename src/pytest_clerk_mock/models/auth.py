@@ -1,3 +1,4 @@
+from datetime import datetime
 from enum import Enum
 from typing import Final
 
@@ -49,6 +50,14 @@ class SessionTokenClaims(BaseModel):
     o: SessionTokenOrganization | None = None
     act: SessionTokenActor | None = None
     azp: str
-    iat: int
-    nbf: int
-    exp: int
+    iat: datetime
+    nbf: datetime
+    exp: datetime
+
+
+class SignInTicketClaims(BaseModel):
+    """Claims of a sign-in ticket."""
+
+    sid: str
+    sub: str
+    exp: datetime

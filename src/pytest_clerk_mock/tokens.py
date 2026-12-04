@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 from collections.abc import Generator
 from datetime import UTC, datetime, timedelta
 from functools import cache
@@ -13,7 +14,12 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
 
-from pytest_clerk_mock.models.auth import SessionTokenActor, SessionTokenClaims, SessionTokenOrganization
+from pytest_clerk_mock.models.auth import (
+    SessionTokenActor,
+    SessionTokenClaims,
+    SessionTokenOrganization,
+    SignInTicketClaims,
+)
 
 if TYPE_CHECKING:
     from pytest_clerk_mock.client import MockClerkClient
@@ -26,6 +32,8 @@ RSA_PUBLIC_EXPONENT: Final[int] = 65537
 RSA_KEY_SIZE: Final[int] = 2048
 ORGANIZATION_ROLE_PREFIX: Final[str] = "org:"
 BEARER_TEMPLATE: Final[str] = "Bearer {token}"
+SIGN_IN_TICKET_ALGORITHM: Final[str] = "HS256"
+SIGN_IN_TICKET_SECRET_BYTES: Final[int] = 32
 
 
 @cache
@@ -86,9 +94,9 @@ def build_session_token_claims(
         o=organization,
         act=None if actor is None else SessionTokenActor(sub=actor),
         azp=SESSION_TOKEN_AUTHORIZED_PARTY,
-        iat=int(issued_at.timestamp()),
-        nbf=int(issued_at.timestamp()),
-        exp=int((issued_at + expires_in).timestamp()),
+        iat=issued_at,
+        nbf=issued_at,
+        exp=issued_at + expires_in,
     )
 
 
@@ -101,6 +109,19 @@ def sign_session_token(claims: SessionTokenClaims, signing_key: rsa.RSAPrivateKe
         algorithm=SESSION_TOKEN_ALGORITHM,
         headers={"kid": SESSION_TOKEN_KEY_ID},
     )
+
+
+@cache
+def sign_in_ticket_secret() -> bytes:
+    """Return the secret that signs sign-in tickets for this test process."""
+
+    return secrets.token_bytes(SIGN_IN_TICKET_SECRET_BYTES)
+
+
+def sign_sign_in_ticket(claims: SignInTicketClaims) -> str:
+    """Sign sign-in ticket claims with the process's ticket secret."""
+
+    return jwt.encode(claims.model_dump(), sign_in_ticket_secret(), algorithm=SIGN_IN_TICKET_ALGORITHM)
 
 
 class SessionTokenAuth(httpx.Auth):
