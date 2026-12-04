@@ -256,8 +256,11 @@ class MockOrganizationsClient:
         slug: OptionalNullable[str] = UNSET,
         max_allowed_memberships: OptionalNullable[int] = UNSET,
         admin_delete_enabled: OptionalNullable[bool] = UNSET,
+        self_serve_sso_enabled: OptionalNullable[bool] = UNSET,
+        self_serve_directory_sync_enabled: OptionalNullable[bool] = UNSET,
         created_at: OptionalNullable[str] = UNSET,
         role_set_key: OptionalNullable[str] = UNSET,
+        reassignment_mappings: OptionalNullable[Mapping[str, str]] = UNSET,
     ) -> models.Organization:
         """Update an organization by ID."""
 
@@ -265,17 +268,31 @@ class MockOrganizationsClient:
         organization = self.get(
             organization_id=organization_id,
         )
+
+        resolved_role_set_key = resolve_optional_nullable(role_set_key)
         update_data = {
             "name": resolve_optional_nullable(name),
             "slug": resolve_optional_nullable(slug),
             "max_allowed_memberships": resolve_optional_nullable(max_allowed_memberships),
-            "role_set_key": resolve_optional_nullable(role_set_key),
+            "self_serve_sso_enabled": resolve_optional_nullable(self_serve_sso_enabled),
+            "self_serve_directory_sync_enabled": resolve_optional_nullable(self_serve_directory_sync_enabled),
+            "role_set_key": resolved_role_set_key,
         }
         update_data = {key: value for key, value in update_data.items() if value is not None}
         updated_organization = organization.model_copy(update=update_data)
         self._organizations[organization_id] = updated_organization
 
+        if resolved_role_set_key not in (None, organization.role_set_key):
+            self.reassign_roles(organization_id, resolve_optional_nullable(reassignment_mappings) or {})
+
         return updated_organization
+
+    def reassign_roles(self, organization_id: str, mappings: Mapping[str, str]) -> None:
+        """Move an organization's members to the roles a role-set change maps theirs to."""
+
+        for key, membership in list(self.memberships.items()):
+            if membership.organization_id == organization_id and membership.role in mappings:
+                self.memberships[key] = membership.model_copy(update={"role": mappings[membership.role]})
 
     def delete(
         self,

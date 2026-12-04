@@ -24,6 +24,8 @@ def clerk_seed(mock_clerk: MockClerkClient) -> ClerkSeed:
     )
 
     session = mock_clerk.sessions.create(request=models.CreateSessionRequestBody(user_id=user.id))
+    reverification = mock_clerk.sessions.add_reverification(session.id)
+    biometric_credential = mock_clerk.users.add_biometric_credential(user.id)
     actor_token = mock_clerk.actor_tokens.create(
         request=models.CreateActorTokenRequestBody(
             user_id=user.id, actor=models.CreateActorTokenActor(sub="user_actor")
@@ -43,6 +45,8 @@ def clerk_seed(mock_clerk: MockClerkClient) -> ClerkSeed:
         other_user_id=other_user.id,
         organization_id=organization.id,
         session_id=session.id,
+        reverification_id=reverification.id,
+        biometric_credential_id=biometric_credential.id,
         email_address_id=user.email_addresses[0].id,
         actor_token_id=actor_token.id,
         sign_in_token_id=sign_in_token.id,

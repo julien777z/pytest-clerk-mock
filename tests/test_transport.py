@@ -11,10 +11,9 @@ from pytest_httpx import HTTPXMock
 from pytest_clerk_mock import MockClerkClient, UnroutedClerkRequestError
 from pytest_clerk_mock.models.errors import ClerkErrorCode
 from pytest_clerk_mock.models.transport import ClerkRoute
-from pytest_clerk_mock.transport import CLERK_ROUTES
 from tests.fixtures.seed import SEED_EMAIL
 from tests.models.seed import ClerkSeed
-from tests.test_cases import SDK_ASYNC_METHOD_SUFFIX, route_arguments
+from tests.test_cases import ROUTE_CASES, SDK_ASYNC_METHOD_SUFFIX, route_arguments
 
 USER_LIST_PATH = "/v1/users"
 USER_PATH = "/v1/users/{user_id}"
@@ -26,7 +25,7 @@ REAL_TIME_BUDGET = timedelta(seconds=1)
 class TestRoutes:
     """Test that every mocked Clerk operation round-trips through the real SDK."""
 
-    @pytest.mark.parametrize("route", CLERK_ROUTES, ids=lambda route: f"{route.service}.{route.operation}")
+    @pytest.mark.parametrize("route", ROUTE_CASES)
     def test_sync_route_round_trips(
         self, mock_clerk: MockClerkClient, clerk_seed: ClerkSeed, route: ClerkRoute
     ) -> None:
@@ -39,7 +38,7 @@ class TestRoutes:
         assert mock_clerk.requests[-1].method == route.method
         assert route.pattern.fullmatch(mock_clerk.requests[-1].url.path) is not None
 
-    @pytest.mark.parametrize("route", CLERK_ROUTES, ids=lambda route: f"{route.service}.{route.operation}")
+    @pytest.mark.parametrize("route", ROUTE_CASES)
     async def test_async_route_round_trips(
         self, mock_clerk: MockClerkClient, clerk_seed: ClerkSeed, route: ClerkRoute
     ) -> None:

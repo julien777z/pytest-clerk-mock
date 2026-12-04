@@ -86,6 +86,7 @@ class MockUser(BaseModel):
     first_name: str | None = None
     last_name: str | None = None
     locale: str | None = None
+    timezone: str | None = None
     profile_image_url: str = ""
     image_url: str = ""
     has_image: bool = False
@@ -122,6 +123,8 @@ class MockUser(BaseModel):
     bypass_client_trust: bool = False
     deprovisioned: bool | None = None
     scim: dict | None = None
+    directories: list[dict] = Field(default_factory=list)
+    directory: dict | None = None
 
     def to_public_user_data(self) -> models.OrganizationMembershipPublicUserData:
         """Return the public data Clerk shows for this user as an organization member."""

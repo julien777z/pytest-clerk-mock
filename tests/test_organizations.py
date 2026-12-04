@@ -184,6 +184,55 @@ class TestOrganizationGet:
         assert org.name == "Async Org"
 
 
+class TestOrganizationUpdate:
+    """Tests for updating organizations."""
+
+    def test_update_enables_self_serve_features(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """Test that the self-serve SSO and directory sync switches are stored."""
+
+        organization = clerk.organizations.create(request=models.CreateOrganizationRequestBody(name="Acme"))
+
+        updated = clerk.organizations.update(
+            organization_id=organization.id,
+            self_serve_sso_enabled=True,
+            self_serve_directory_sync_enabled=True,
+        )
+
+        assert organization.self_serve_sso_enabled is False
+        assert updated.self_serve_sso_enabled is True
+        assert (
+            clerk.organizations.get(organization_id=organization.id).self_serve_directory_sync_enabled is True
+        )
+
+    def test_role_set_change_reassigns_mapped_roles(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """Test that a new role set moves members holding a mapped role to its destination role."""
+
+        organization = clerk.organizations.create(request=models.CreateOrganizationRequestBody(name="Acme"))
+        member = clerk.users.create(email_address=["member@example.test"])
+        admin = clerk.users.create(email_address=["admin@example.test"])
+
+        clerk.organization_memberships.create(
+            organization_id=organization.id, user_id=member.id, role="org:member"
+        )
+
+        clerk.organization_memberships.create(
+            organization_id=organization.id, user_id=admin.id, role="org:admin"
+        )
+
+        clerk.organizations.update(
+            organization_id=organization.id,
+            role_set_key="role_set_support",
+            reassignment_mappings={"org:member": "org:viewer"},
+        )
+
+        memberships = clerk.organization_memberships.list(organization_id=organization.id)
+
+        assert {item.public_user_data.user_id: item.role for item in memberships.data} == {
+            member.id: "org:viewer",
+            admin.id: "org:admin",
+        }
+
+
 class TestOrganizationDelete:
     """Tests for deleting organizations."""
 

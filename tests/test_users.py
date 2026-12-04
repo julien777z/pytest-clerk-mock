@@ -1,10 +1,16 @@
+from http import HTTPStatus
+
 import pytest
 from clerk_backend_api import Clerk
 from clerk_backend_api.models import (
     Action,
     ClerkErrors,
+    CreateOrganizationRequestBody,
+    CreateSessionRequestBody,
     GetUserListRequest,
     GetUsersCountRequest,
+    SDKError,
+    Status,
     User,
     VerificationAdminVerificationStatus,
     VerificationStrategy,
@@ -199,6 +205,13 @@ class TestUserCreate:
 
         assert clerk.users.count().total_count == 0
         assert clerk.users.create(email_address=["test@example.com"]).id.startswith("user_")
+
+    def test_create_user_with_timezone(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """A user's IANA timezone is stored and read back."""
+
+        user = clerk.users.create(email_address=["zone@example.test"], timezone="Europe/Paris")
+
+        assert clerk.users.get(user_id=user.id).timezone == "Europe/Paris"
 
     def test_create_user_duplicate_email_case_insensitive(
         self, mock_clerk: MockClerkClient, clerk: Clerk
@@ -506,6 +519,38 @@ class TestUserUpdate:
         stored = clerk.users.get(user_id=user.id)
         assert stored.first_name == "John"
         assert stored.legal_accepted_at == 1350717320902
+
+    @pytest.mark.parametrize(
+        ("timezone", "expected"), [("America/New_York", "America/New_York"), (None, None)]
+    )
+    def test_sets_or_clears_timezone(
+        self, mock_clerk: MockClerkClient, clerk: Clerk, timezone: str | None, expected: str | None
+    ) -> None:
+        """Update sets a timezone, and an explicit null clears it."""
+
+        user = clerk.users.create(email_address=["zone@example.test"], timezone="Europe/Paris")
+
+        assert clerk.users.update(user_id=user.id, timezone=timezone).timezone == expected
+
+    def test_reset_client_trust_needs_password_sign_out(
+        self, mock_clerk: MockClerkClient, clerk: Clerk
+    ) -> None:
+        """Resetting client trust is refused unless a new password signs out other sessions."""
+
+        user = clerk.users.create(email_address=["trust@example.test"])
+
+        with pytest.raises(ClerkErrors) as exc_info:
+            clerk.users.update(user_id=user.id, reset_client_trust=True)
+
+        reset = clerk.users.update(
+            user_id=user.id,
+            password="new-password-1",
+            sign_out_of_other_sessions=True,
+            reset_client_trust=True,
+        )
+
+        assert exc_info.value.raw_response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+        assert reset.password_enabled is True
 
     def test_update_user_not_found(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """Update nonexistent user raises ClerkErrors."""
@@ -821,3 +866,141 @@ class TestUserBillingCredit:
 
         assert ledger.object == "commerce_credit_ledger"
         assert ledger.payer_id == user.id
+
+
+class TestUserLockout:
+    """Tests for checks that honor a user's lockout."""
+
+    @pytest.mark.parametrize(
+        ("operation", "arguments"),
+        [("verify_password", {"password": "locked-password-1"}), ("verify_totp", {"code": "123456"})],
+    )
+    def test_locked_user_is_refused_when_lockout_is_honored(
+        self, mock_clerk: MockClerkClient, clerk: Clerk, operation: str, arguments: dict[str, str]
+    ) -> None:
+        """A locked user's password or code check answers 403 user_locked only when asked to honor lockout."""
+
+        user = clerk.users.create(
+            email_address=["locked@example.test"], password="locked-password-1", locked=True
+        )
+
+        verify = getattr(clerk.users, operation)
+
+        verify(user_id=user.id, honor_lockout=False, **arguments)
+
+        with pytest.raises(SDKError) as exc_info:
+            verify(user_id=user.id, honor_lockout=True, **arguments)
+
+        assert exc_info.value.status_code == HTTPStatus.FORBIDDEN
+        assert ClerkErrorCode.USER_LOCKED in exc_info.value.body
+
+
+class TestUserMerge:
+    """Tests for merging one user into another."""
+
+    def test_merge_moves_the_other_users_records(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """A merge moves identifiers, memberships and missing fields, then deletes the other user."""
+
+        user = clerk.users.create(email_address=["kept@example.test"], public_metadata={"plan": "pro"})
+        other = clerk.users.create(
+            email_address=["merged@example.test"],
+            first_name="Merged",
+            public_metadata={"plan": "free", "team": "core"},
+        )
+
+        organization = clerk.organizations.create(request=CreateOrganizationRequestBody(name="Acme"))
+        membership = clerk.organization_memberships.create(
+            organization_id=organization.id, user_id=other.id, role="org:member"
+        )
+
+        session = clerk.sessions.create(request=CreateSessionRequestBody(user_id=other.id))
+
+        result = clerk.users.merge(user_id=user.id, from_user_id=other.id)
+        stored = clerk.users.get(user_id=user.id)
+        memberships = clerk.users.get_organization_memberships(user_id=user.id)
+
+        assert result.deleted_user.id == other.id
+        assert [email.email_address for email in stored.email_addresses] == [
+            "kept@example.test",
+            "merged@example.test",
+        ]
+
+        assert stored.primary_email_address_id == user.primary_email_address_id
+        assert stored.first_name == "Merged"
+        assert stored.public_metadata == {"plan": "pro", "team": "core"}
+        assert [item.id for item in memberships.data] == [membership.id]
+        assert clerk.sessions.get(session_id=session.id).status is Status.REVOKED
+        assert (
+            clerk.users.list(request=GetUserListRequest(email_address=["merged@example.test"]))[0].id
+            == user.id
+        )
+
+        with pytest.raises(ClerkErrors):
+            clerk.users.get(user_id=other.id)
+
+    def test_dry_run_changes_nothing(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """A dry run returns the merged user and leaves both users as they were."""
+
+        user = clerk.users.create(email_address=["kept@example.test"])
+        other = clerk.users.create(email_address=["merged@example.test"])
+
+        result = clerk.users.merge(user_id=user.id, from_user_id=other.id, dry_run=True)
+
+        assert len(result.user.email_addresses) == 2
+        assert len(clerk.users.get(user_id=user.id).email_addresses) == 1
+        assert clerk.users.get(user_id=other.id).id == other.id
+
+    def test_refused_merge_lists_every_reason(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """A merge of a banned user into itself is refused with 409 naming each reason."""
+
+        user = clerk.users.create(email_address=["banned@example.test"], banned=True)
+
+        with pytest.raises(ClerkErrors) as exc_info:
+            clerk.users.merge(user_id=user.id, from_user_id=user.id)
+
+        error = exc_info.value.data.errors[0]
+
+        assert exc_info.value.raw_response.status_code == HTTPStatus.CONFLICT
+        assert error.code == ClerkErrorCode.USER_MERGE_NOT_ALLOWED
+        assert error.meta == {"reasons": ["user_banned", "from_user_banned", "same_user"]}
+
+
+class TestUserBiometricCredentials:
+    """Tests for a user's biometric credentials, also served as trusted devices."""
+
+    def test_revoked_credential_leaves_the_list(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """An enrolled credential is listed until revoked, and a second revoke is not found."""
+
+        user = clerk.users.create(email_address=["device@example.test"])
+        credential = mock_clerk.users.add_biometric_credential(user.id)
+
+        listed = clerk.users.list_biometric_credentials(user_id=user.id)
+        revoked = clerk.users.revoke_biometric_credential(
+            user_id=user.id, biometric_credential_id=credential.id
+        )
+
+        assert [item.id for item in listed.data] == [credential.id]
+        assert revoked.status.value == "revoked"
+        assert revoked.revoked_at is not None
+        assert clerk.users.list_biometric_credentials(user_id=user.id).total_count == 0
+
+        with pytest.raises(ClerkErrors) as exc_info:
+            clerk.users.revoke_biometric_credential(user_id=user.id, biometric_credential_id=credential.id)
+
+        assert exc_info.value.raw_response.status_code == HTTPStatus.NOT_FOUND
+
+    @pytest.mark.filterwarnings("ignore:.*DEPRECATED.*:DeprecationWarning")
+    def test_trusted_devices_are_the_biometric_credentials(
+        self, mock_clerk: MockClerkClient, clerk: Clerk
+    ) -> None:
+        """The deprecated trusted-device operations list and revoke the same credentials."""
+
+        user = clerk.users.create(email_address=["device@example.test"])
+        credential = mock_clerk.users.add_biometric_credential(user.id)
+
+        devices = clerk.users.list_trusted_devices(user_id=user.id)
+
+        clerk.users.revoke_trusted_device(user_id=user.id, trusted_device_id=credential.id)
+
+        assert [device.id for device in devices.data] == [credential.id]
+        assert clerk.users.list_biometric_credentials(user_id=user.id).data == []

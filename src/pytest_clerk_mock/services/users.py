@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from http import HTTPStatus
 from typing import Any, Final, Iterable, List, Mapping
 
@@ -21,6 +22,7 @@ from pytest_clerk_mock.utils import (
     build_commerce_credit_balance_response,
     build_commerce_credit_ledger_response,
     build_commerce_subscription,
+    clerk_milliseconds,
     create_clerk_error,
     create_clerk_not_found_error,
     generate_clerk_id,
@@ -32,6 +34,13 @@ from pytest_clerk_mock.utils import (
 EMAIL_EXISTS_MESSAGE: Final[str] = "That email address is taken. Please try another."
 EMAIL_EXISTS_RESPONSE_TEXT: Final[str] = "That email address is taken."
 USER_ID_EXISTS_MESSAGE: Final[str] = "The mock already holds a user with ID {user_id}."
+USER_LOCKED_MESSAGE: Final[str] = "This account is locked."
+USER_MERGE_NOT_ALLOWED_MESSAGE: Final[str] = "These users cannot be merged."
+RESET_CLIENT_TRUST_MESSAGE: Final[str] = (
+    "reset_client_trust needs a password and sign_out_of_other_sessions set to true."
+)
+
+BIOMETRIC_CREDENTIAL_APP_IDENTIFIER: Final[str] = "app.clerk.mock"
 DEFAULT_CURRENCY: Final[str] = "usd"
 DEFAULT_GET_USER_LIST_REQUEST: Final[models.GetUserListRequest] = models.GetUserListRequest()
 DEFAULT_GET_USERS_COUNT_REQUEST: Final[models.GetUsersCountRequest] = models.GetUsersCountRequest()
@@ -45,6 +54,17 @@ def create_email_exists_error() -> ClerkErrors:
         response_text=EMAIL_EXISTS_RESPONSE_TEXT,
         code=ClerkErrorCode.IDENTIFIER_EXISTS,
         message=EMAIL_EXISTS_MESSAGE,
+    )
+
+
+def create_user_locked_error() -> ClerkErrors:
+    """Create the ClerkErrors exception Clerk returns for a locked user when lockout is honored."""
+
+    return create_clerk_error(
+        status_code=HTTPStatus.FORBIDDEN,
+        response_text=USER_LOCKED_MESSAGE,
+        code=ClerkErrorCode.USER_LOCKED,
+        message=USER_LOCKED_MESSAGE,
     )
 
 
@@ -74,33 +94,13 @@ def _build_empty_organization_invitations() -> models.OrganizationInvitationsWit
     )
 
 
-def build_trusted_device(
-    *,
-    trusted_device_id: str,
-    status: models.TrustedDeviceStatus,
-) -> models.TrustedDevice:
-    """Build a minimal TrustedDevice payload."""
-
-    return models.TrustedDevice.model_validate(
-        {
-            "object": models.TrustedDeviceObject.TRUSTED_DEVICE,
-            "id": trusted_device_id,
-            "platform": models.Platform.IOS,
-            "app_identifier": "app.clerk.mock",
-            "algorithm": models.Algorithm.ES256,
-            "status": status,
-            "created_at": 0,
-            "updated_at": 0,
-        }
-    )
-
-
 class MockUsersClient:
     """Mock implementation of Clerk's Users API."""
 
     def __init__(self, organizations: MockOrganizationsClient) -> None:
         self._users: dict[str, MockUser] = {}
         self._emails: dict[str, str] = {}
+        self._biometric_credentials: dict[str, dict[str, models.BiometricCredential]] = {}
         self._organizations = organizations
         self.organization_memberships = MockOrganizationMembershipsClient(organizations, self)
         self.sessions = MockSessionsClient(self, self.organization_memberships)
@@ -110,6 +110,7 @@ class MockUsersClient:
 
         self._users.clear()
         self._emails.clear()
+        self._biometric_credentials.clear()
 
     def get_user_or_error(self, user_id: str) -> MockUser:
         """Return a stored user or raise the Clerk not-found error."""
@@ -118,6 +119,16 @@ class MockUsersClient:
             raise create_clerk_not_found_error(resource="User", identifier=user_id)
 
         return self._users[user_id]
+
+    def get_unlocked_user_or_error(self, user_id: str, *, honor_lockout: bool) -> MockUser:
+        """Return a stored user, refusing a locked one when the request honors lockout."""
+
+        user = self.get_user_or_error(user_id)
+
+        if honor_lockout and user.locked:
+            raise create_user_locked_error()
+
+        return user
 
     def email_address_owner(self, email_address_id: str) -> MockUser:
         """Return the user holding an email address, or raise the Clerk not-found error."""
@@ -204,6 +215,7 @@ class MockUsersClient:
         first_name: OptionalNullable[str] = UNSET,
         last_name: OptionalNullable[str] = UNSET,
         locale: OptionalNullable[str] = UNSET,
+        timezone: OptionalNullable[str] = UNSET,
         email_address: Iterable[str] | None = None,
         email_address_identification_status: Iterable[models.EmailAddressIdentificationStatus] | None = None,
         phone_number: Iterable[str] | None = None,
@@ -215,6 +227,7 @@ class MockUsersClient:
         password_hasher: str | None = None,
         skip_password_checks: OptionalNullable[bool] = UNSET,
         skip_password_requirement: OptionalNullable[bool] = UNSET,
+        skip_restriction_checks: OptionalNullable[bool] = UNSET,
         totp_secret: OptionalNullable[str] = UNSET,
         backup_codes: Iterable[str] | None = None,
         public_metadata: Mapping[str, Any] | None = None,
@@ -241,6 +254,7 @@ class MockUsersClient:
             password_hasher,
             skip_password_checks,
             skip_password_requirement,
+            skip_restriction_checks,
             totp_secret,
             backup_codes,
             skip_legal_checks,
@@ -274,6 +288,7 @@ class MockUsersClient:
             first_name=resolve_optional_nullable(first_name),
             last_name=resolve_optional_nullable(last_name),
             locale=resolve_optional_nullable(locale),
+            timezone=resolve_optional_nullable(timezone),
             email_addresses=email_objects,
             phone_numbers=phone_objects,
             password_enabled=resolve_optional_nullable(password) is not None,
@@ -305,6 +320,7 @@ class MockUsersClient:
         first_name: OptionalNullable[str] = UNSET,
         last_name: OptionalNullable[str] = UNSET,
         locale: OptionalNullable[str] = UNSET,
+        timezone: OptionalNullable[str] = UNSET,
         email_address: Iterable[str] | None = None,
         email_address_identification_status: Iterable[models.EmailAddressIdentificationStatus] | None = None,
         phone_number: Iterable[str] | None = None,
@@ -316,6 +332,7 @@ class MockUsersClient:
         password_hasher: str | None = None,
         skip_password_checks: OptionalNullable[bool] = UNSET,
         skip_password_requirement: OptionalNullable[bool] = UNSET,
+        skip_restriction_checks: OptionalNullable[bool] = UNSET,
         totp_secret: OptionalNullable[str] = UNSET,
         backup_codes: Iterable[str] | None = None,
         public_metadata: Mapping[str, Any] | None = None,
@@ -340,6 +357,7 @@ class MockUsersClient:
             first_name=first_name,
             last_name=last_name,
             locale=locale,
+            timezone=timezone,
             email_address=email_address,
             email_address_identification_status=email_address_identification_status,
             phone_number=phone_number,
@@ -351,6 +369,7 @@ class MockUsersClient:
             password_hasher=password_hasher,
             skip_password_checks=skip_password_checks,
             skip_password_requirement=skip_password_requirement,
+            skip_restriction_checks=skip_restriction_checks,
             totp_secret=totp_secret,
             backup_codes=backup_codes,
             public_metadata=public_metadata,
@@ -550,6 +569,7 @@ class MockUsersClient:
         first_name: OptionalNullable[str] = UNSET,
         last_name: OptionalNullable[str] = UNSET,
         locale: OptionalNullable[str] = UNSET,
+        timezone: OptionalNullable[str] = UNSET,
         primary_email_address_id: OptionalNullable[str] = UNSET,
         notify_primary_email_address_changed: OptionalNullable[bool] = False,
         primary_phone_number_id: OptionalNullable[str] = UNSET,
@@ -561,6 +581,7 @@ class MockUsersClient:
         password_hasher: str | None = None,
         skip_password_checks: OptionalNullable[bool] = UNSET,
         sign_out_of_other_sessions: OptionalNullable[bool] = UNSET,
+        reset_client_trust: OptionalNullable[bool] = UNSET,
         totp_secret: OptionalNullable[str] = UNSET,
         backup_codes: Iterable[str] | None = None,
         delete_self_enabled: OptionalNullable[bool] = UNSET,
@@ -580,7 +601,6 @@ class MockUsersClient:
             password_digest,
             password_hasher,
             skip_password_checks,
-            sign_out_of_other_sessions,
             totp_secret,
             backup_codes,
             skip_legal_checks,
@@ -589,6 +609,18 @@ class MockUsersClient:
         )
 
         self.get_user_or_error(user_id)
+
+        if resolve_optional_nullable(reset_client_trust) and (
+            resolve_optional_nullable(password) is None
+            or not resolve_optional_nullable(sign_out_of_other_sessions)
+        ):
+            raise create_clerk_error(
+                status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+                response_text=RESET_CLIENT_TRUST_MESSAGE,
+                code=ClerkErrorCode.INVALID_VALUE,
+                message=RESET_CLIENT_TRUST_MESSAGE,
+            )
+
         update_data = {
             "external_id": resolve_optional_nullable(external_id),
             "first_name": resolve_optional_nullable(first_name),
@@ -604,6 +636,9 @@ class MockUsersClient:
             "bypass_client_trust": resolve_optional_nullable(bypass_client_trust),
         }
         update_data = {key: value for key, value in update_data.items() if value is not None}
+
+        if timezone is not UNSET:
+            update_data["timezone"] = timezone
 
         if resolve_optional_nullable(password) is not None:
             update_data["password_enabled"] = True
@@ -623,10 +658,85 @@ class MockUsersClient:
         for email in user.email_addresses:
             self._emails.pop(email.email_address.lower(), None)
 
+        self._biometric_credentials.pop(user_id, None)
         self.organization_memberships.remove_user(user_id)
-        self.sessions.remove_user(user_id)
+        self.sessions.end_user_sessions(user_id, models.Status.REMOVED)
 
         return models.DeletedObject(object="user", deleted=True, id=user.id)
+
+    def merge(
+        self,
+        *,
+        user_id: str,
+        from_user_id: str,
+        dry_run: bool | None = False,
+    ) -> models.MergeUserResponseBody:
+        """Merge another user into a user, deleting the other user."""
+
+        user = self.get_user_or_error(user_id)
+        from_user = self.get_user_or_error(from_user_id)
+        refusals = {
+            "user_banned": user.banned,
+            "from_user_banned": from_user.banned,
+            "user_directory_managed": user.directory is not None,
+            "from_user_directory_managed": from_user.directory is not None,
+            "from_user_enterprise_account": bool(from_user.enterprise_accounts or from_user.saml_accounts),
+            "same_user": user_id == from_user_id,
+        }
+
+        reasons = [reason for reason, applies in refusals.items() if applies]
+
+        if reasons:
+            raise create_clerk_error(
+                status_code=HTTPStatus.CONFLICT,
+                response_text=USER_MERGE_NOT_ALLOWED_MESSAGE,
+                code=ClerkErrorCode.USER_MERGE_NOT_ALLOWED,
+                message=USER_MERGE_NOT_ALLOWED_MESSAGE,
+                meta={"reasons": reasons},
+            )
+
+        merged = user.model_copy(
+            update={
+                "first_name": user.first_name or from_user.first_name,
+                "last_name": user.last_name or from_user.last_name,
+                "external_id": user.external_id or from_user.external_id,
+                "has_image": user.has_image or from_user.has_image,
+                "image_url": user.image_url if user.has_image else from_user.image_url,
+                "profile_image_url": (
+                    user.profile_image_url if user.has_image else from_user.profile_image_url
+                ),
+                "password_enabled": user.password_enabled or from_user.password_enabled,
+                "totp_enabled": user.totp_enabled or from_user.totp_enabled,
+                "backup_code_enabled": user.backup_code_enabled or from_user.backup_code_enabled,
+                "two_factor_enabled": user.two_factor_enabled or from_user.two_factor_enabled,
+                "email_addresses": [*user.email_addresses, *from_user.email_addresses],
+                "phone_numbers": [*user.phone_numbers, *from_user.phone_numbers],
+                "web3_wallets": [*user.web3_wallets, *from_user.web3_wallets],
+                "passkeys": [*user.passkeys, *from_user.passkeys],
+                "external_accounts": [*user.external_accounts, *from_user.external_accounts],
+                "primary_email_address_id": user.primary_email_address_id
+                or from_user.primary_email_address_id,
+                "primary_phone_number_id": user.primary_phone_number_id or from_user.primary_phone_number_id,
+                "primary_web3_wallet_id": user.primary_web3_wallet_id or from_user.primary_web3_wallet_id,
+                "public_metadata": {**from_user.public_metadata, **user.public_metadata},
+                "private_metadata": {**from_user.private_metadata, **user.private_metadata},
+                "unsafe_metadata": {**from_user.unsafe_metadata, **user.unsafe_metadata},
+                "updated_at": clerk_milliseconds(datetime.now()),
+            }
+        )
+
+        if not dry_run:
+            self.organization_memberships.move_user(from_user_id, user_id)
+            self.sessions.end_user_sessions(from_user_id, models.Status.REVOKED)
+            self._biometric_credentials.pop(from_user_id, None)
+            self._users.pop(from_user_id)
+            self._users[user_id] = merged
+            self._emails.update((email.email_address.lower(), user_id) for email in from_user.email_addresses)
+
+        return models.MergeUserResponseBody(
+            user=models.User.model_validate_json(merged.model_dump_json(by_alias=True)),
+            deleted_user=models.User.model_validate_json(from_user.model_dump_json(by_alias=True)),
+        )
 
     def count(
         self,
@@ -938,10 +1048,11 @@ class MockUsersClient:
         *,
         user_id: str,
         password: str,
+        honor_lockout: bool | None = False,
     ) -> models.VerifyPasswordResponseBody:
         """Verify a password against the stored user state."""
 
-        user = self.get_user_or_error(user_id)
+        user = self.get_unlocked_user_or_error(user_id, honor_lockout=bool(honor_lockout))
 
         return models.VerifyPasswordResponseBody(
             verified=user.password_enabled and bool(password),
@@ -952,10 +1063,11 @@ class MockUsersClient:
         *,
         user_id: str,
         code: str,
+        honor_lockout: bool | None = False,
     ) -> models.VerifyTOTPResponseBody:
         """Verify a TOTP code against the stored user state."""
 
-        user = self.get_user_or_error(user_id)
+        user = self.get_unlocked_user_or_error(user_id, honor_lockout=bool(honor_lockout))
 
         return models.VerifyTOTPResponseBody(
             verified=user.totp_enabled and bool(code),
@@ -969,9 +1081,49 @@ class MockUsersClient:
     ) -> models.TrustedDeviceList:
         """List a user's trusted devices."""
 
+        credentials = self.list_biometric_credentials(user_id=user_id)
+
+        return models.TrustedDeviceList.model_validate(credentials.model_dump(by_alias=True))
+
+    def list_biometric_credentials(
+        self,
+        *,
+        user_id: str,
+    ) -> models.BiometricCredentialList:
+        """List a user's active biometric credentials."""
+
         self.get_user_or_error(user_id)
 
-        return models.TrustedDeviceList(data=[], total_count=0)
+        credentials = list(self._biometric_credentials.get(user_id, {}).values())
+
+        return models.BiometricCredentialList(data=credentials, total_count=len(credentials))
+
+    def add_biometric_credential(
+        self,
+        user_id: str,
+        platform: models.BiometricCredentialPlatform = models.BiometricCredentialPlatform.IOS,
+        name: str | None = None,
+    ) -> models.BiometricCredential:
+        """Enroll an active biometric credential for a user."""
+
+        self.get_user_or_error(user_id)
+
+        enrolled_at = clerk_milliseconds(datetime.now())
+        credential = models.BiometricCredential(
+            object=models.BiometricCredentialObject.TRUSTED_DEVICE,
+            id=generate_clerk_id("td"),
+            platform=platform,
+            app_identifier=BIOMETRIC_CREDENTIAL_APP_IDENTIFIER,
+            name=name,
+            algorithm=models.BiometricCredentialAlgorithm.ES256,
+            status=models.BiometricCredentialStatus.ACTIVE,
+            created_at=enrolled_at,
+            updated_at=enrolled_at,
+        )
+
+        self._biometric_credentials.setdefault(user_id, {})[credential.id] = credential
+
+        return credential
 
     def remove_password(
         self,
@@ -993,11 +1145,35 @@ class MockUsersClient:
     ) -> models.TrustedDevice:
         """Revoke a user's trusted device."""
 
+        revoked = self.revoke_biometric_credential(user_id=user_id, biometric_credential_id=trusted_device_id)
+
+        return models.TrustedDevice.model_validate(revoked.model_dump(by_alias=True))
+
+    def revoke_biometric_credential(
+        self,
+        *,
+        user_id: str,
+        biometric_credential_id: str,
+    ) -> models.BiometricCredential:
+        """Revoke a user's active biometric credential."""
+
         self.get_user_or_error(user_id)
 
-        return build_trusted_device(
-            trusted_device_id=trusted_device_id,
-            status=models.TrustedDeviceStatus.REVOKED,
+        credential = self._biometric_credentials.get(user_id, {}).pop(biometric_credential_id, None)
+
+        if credential is None:
+            raise create_clerk_not_found_error(
+                resource="Biometric credential", identifier=biometric_credential_id
+            )
+
+        revoked_at = clerk_milliseconds(datetime.now())
+
+        return credential.model_copy(
+            update={
+                "status": models.BiometricCredentialStatus.REVOKED,
+                "revoked_at": revoked_at,
+                "updated_at": revoked_at,
+            }
         )
 
     def adjust_billing_credit_balance(

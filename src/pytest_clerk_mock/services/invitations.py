@@ -102,6 +102,7 @@ class MockInvitationsClient:
         *,
         status: models.ListInvitationsQueryParamStatus | None = None,
         query: str | None = None,
+        email_address: Iterable[str] | None = None,
         order_by: str | None = "-created_at",
         paginated: bool | None = None,
         limit: int | None = 10,
@@ -111,12 +112,14 @@ class MockInvitationsClient:
 
         _ = paginated
 
+        email_addresses = None if email_address is None else {address.lower() for address in email_address}
         sort_field = (order_by or "-created_at").removeprefix(DESCENDING_PREFIX).removeprefix("+")
         matching = sorted(
             (
                 invitation
                 for invitation in self._invitations.values()
                 if (status is None or invitation.status.value == status.value)
+                and (email_addresses is None or invitation.email_address.lower() in email_addresses)
                 and (query is None or query.lower() in invitation.email_address.lower())
             ),
             key=lambda invitation: getattr(invitation, sort_field),
@@ -148,3 +151,15 @@ class MockInvitationsClient:
         self._invitations[invitation_id] = revoked
 
         return models.InvitationRevoked.model_validate(revoked.model_dump(by_alias=True))
+
+    def delete(
+        self,
+        *,
+        invitation_id: str,
+    ) -> models.DeletedObject:
+        """Delete an invitation of any status."""
+
+        if self._invitations.pop(invitation_id, None) is None:
+            raise create_clerk_not_found_error(resource="Invitation", identifier=invitation_id)
+
+        return models.DeletedObject(object="invitation", id=invitation_id, deleted=True)

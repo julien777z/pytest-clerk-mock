@@ -44,6 +44,7 @@ def create_clerk_error(
     message: str,
     response_text: str,
     body: str | None = None,
+    meta: dict[str, object] | None = None,
 ) -> ClerkErrors:
     """Create a ClerkErrors exception with one error payload."""
 
@@ -56,6 +57,7 @@ def create_clerk_error(
                     code=code,
                     message=message,
                     long_message=message,
+                    meta=meta,
                 )
             ]
         ),

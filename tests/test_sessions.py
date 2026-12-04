@@ -1,3 +1,4 @@
+from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 
 import jwt
@@ -7,13 +8,17 @@ from clerk_backend_api.models import (
     ClerkErrors,
     CreateOrganizationRequestBody,
     CreateSessionRequestBody,
+    Level,
     QueryParamStatus,
+    ReverificationStatus,
     Status,
 )
 
 from pytest_clerk_mock.client import MockClerkClient
 from pytest_clerk_mock.models.errors import ClerkErrorCode
 from pytest_clerk_mock.tokens import SESSION_TOKEN_ALGORITHM
+
+LONGER_LIFETIME = timedelta(days=90)
 
 
 class TestSessions:
@@ -50,6 +55,70 @@ class TestSessions:
         claims = jwt.decode(token.jwt, mock_clerk.jwt_public_key, algorithms=[SESSION_TOKEN_ALGORITHM])
 
         assert claims["exp"] - claims["iat"] == 600
+
+    def test_update_extends_expiry_and_abandonment(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """Test that a later expiry moves both expire_at and abandon_at to it."""
+
+        user = clerk.users.create(email_address=["session@example.test"])
+        session = clerk.sessions.create(request=CreateSessionRequestBody(user_id=user.id))
+        expire_at = datetime.now(UTC) + LONGER_LIFETIME
+        expected = int(expire_at.timestamp() * 1000)
+
+        updated = clerk.sessions.update(session_id=session.id, expire_at=expire_at)
+
+        assert updated.expire_at == expected
+        assert updated.abandon_at == expected
+        assert clerk.sessions.get(session_id=session.id).expire_at == expected
+
+    @pytest.mark.parametrize(
+        ("revoked", "expires_in", "status"),
+        [
+            (True, LONGER_LIFETIME, HTTPStatus.BAD_REQUEST),
+            (False, timedelta(minutes=1), HTTPStatus.UNPROCESSABLE_ENTITY),
+            (False, timedelta(days=3660), HTTPStatus.UNPROCESSABLE_ENTITY),
+        ],
+        ids=("revoked", "too-soon", "too-late"),
+    )
+    def test_update_is_refused(
+        self,
+        mock_clerk: MockClerkClient,
+        clerk: Clerk,
+        revoked: bool,
+        expires_in: timedelta,
+        status: HTTPStatus,
+    ) -> None:
+        """Test that an ended session, or an expiry outside five minutes to ten years, is refused."""
+
+        user = clerk.users.create(email_address=["session@example.test"])
+        session = clerk.sessions.create(request=CreateSessionRequestBody(user_id=user.id))
+
+        if revoked:
+            clerk.sessions.revoke(session_id=session.id)
+
+        with pytest.raises(ClerkErrors) as error:
+            clerk.sessions.update(session_id=session.id, expire_at=datetime.now(UTC) + expires_in)
+
+        assert error.value.raw_response.status_code == status
+
+    def test_reverification_is_read_through_its_session(
+        self, mock_clerk: MockClerkClient, clerk: Clerk
+    ) -> None:
+        """Test that a reverification reads back under its session and is not found under another."""
+
+        user = clerk.users.create(email_address=["session@example.test"])
+        session = clerk.sessions.create(request=CreateSessionRequestBody(user_id=user.id))
+        other = clerk.sessions.create(request=CreateSessionRequestBody(user_id=user.id))
+        reverification = mock_clerk.sessions.add_reverification(session.id, Level.MULTI_FACTOR)
+
+        read = clerk.sessions.get_reverification(session_id=session.id, reverification_id=reverification.id)
+
+        assert read.status is ReverificationStatus.COMPLETE
+        assert read.second_factor_verified_at == read.first_factor_verified_at
+
+        with pytest.raises(ClerkErrors) as error:
+            clerk.sessions.get_reverification(session_id=other.id, reverification_id=reverification.id)
+
+        assert error.value.raw_response.status_code == HTTPStatus.NOT_FOUND
 
     def test_list_filters_by_user_and_status(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """Test that listing returns only the sessions matching every filter given."""
@@ -138,7 +207,7 @@ class TestSessions:
         user = clerk.users.create(email_address=["session@example.test"])
         session = clerk.sessions.create(request=CreateSessionRequestBody(user_id=user.id))
 
-        clerk.sessions.revoke(session_id=session.id)
+        clerk.sessions.revoke(session_id=session.id, reset_client_trust=True)
 
         with pytest.raises(ClerkErrors) as error:
             clerk.sessions.create_token(session_id=session.id)

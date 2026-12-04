@@ -1,8 +1,11 @@
+from http import HTTPStatus
+
 import pytest
 from clerk_backend_api import Clerk
 from clerk_backend_api.models import ClerkErrors, CreateEmailAddressRequestBody
 
 from pytest_clerk_mock.client import MockClerkClient
+from pytest_clerk_mock.models.errors import ClerkErrorCode
 
 
 class TestEmailAddresses:
@@ -89,3 +92,19 @@ class TestEmailAddresses:
 
         assert response.status == "verified"
         assert clerk.email_addresses.get(email_address_id=address_id).verification.status == "verified"
+
+    def test_locked_owner_is_refused_when_lockout_is_honored(self, clerk: Clerk) -> None:
+        """Test that a locked user's code check honoring lockout answers 403 user_locked."""
+
+        user = clerk.users.create(email_address=["locked@example.test"], locked=True)
+
+        with pytest.raises(ClerkErrors) as error:
+            clerk.email_addresses.attempt_verification(
+                email_address_id=user.email_addresses[0].id,
+                verification_id="ver_example",
+                code="000000",
+                honor_lockout=True,
+            )
+
+        assert error.value.raw_response.status_code == HTTPStatus.FORBIDDEN
+        assert error.value.data.errors[0].code == ClerkErrorCode.USER_LOCKED

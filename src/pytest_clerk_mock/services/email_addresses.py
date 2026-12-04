@@ -180,10 +180,15 @@ class MockEmailAddressesClient:
         email_address_id: str,
         verification_id: str,
         code: str,
+        honor_lockout: bool | None = False,
     ) -> models.VerificationResponse:
         """Complete verifying an email address, accepting any code."""
 
         _ = verification_id, code
+
+        owner = self._users.email_address_owner(email_address_id)
+
+        self._users.get_unlocked_user_or_error(owner.id, honor_lockout=bool(honor_lockout))
 
         self.update(email_address_id=email_address_id, verified=True)
 

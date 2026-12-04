@@ -1,12 +1,33 @@
+from datetime import UTC, datetime, timedelta
 from typing import Final
 
+import pytest
+from _pytest.mark import ParameterSet
 from clerk_backend_api import models
 
 from pytest_clerk_mock.models.transport import ClerkRoute
+from pytest_clerk_mock.transport import CLERK_ROUTES, SDK_SERVICES
 from tests.fixtures.seed import SEED_PASSWORD
 from tests.models.seed import ClerkSeed
 
 SDK_ASYNC_METHOD_SUFFIX: Final[str] = "_async"
+SDK_DEPRECATION_FILTER: Final[str] = "ignore:.*DEPRECATED.*:DeprecationWarning"
+SESSION_EXTENSION: Final[timedelta] = timedelta(days=30)
+
+
+def build_route_case(route: ClerkRoute) -> ParameterSet:
+    """Return a route's test case, tolerating the warning of an operation the SDK deprecates."""
+
+    deprecated = hasattr(getattr(SDK_SERVICES[route.service], route.operation), "__deprecated__")
+
+    return pytest.param(
+        route,
+        id=f"{route.service}.{route.operation}",
+        marks=pytest.mark.filterwarnings(SDK_DEPRECATION_FILTER) if deprecated else (),
+    )
+
+
+ROUTE_CASES: Final[tuple[ParameterSet, ...]] = tuple(build_route_case(route) for route in CLERK_ROUTES)
 
 
 def route_arguments(seed: ClerkSeed, route: ClerkRoute) -> dict[str, object]:
@@ -16,6 +37,7 @@ def route_arguments(seed: ClerkSeed, route: ClerkRoute) -> dict[str, object]:
     organization = {"organization_id": seed.organization_id}
     membership = {**organization, **user}
     session = {"session_id": seed.session_id}
+    biometric_credential_id = seed.biometric_credential_id
     email_address = {"email_address_id": seed.email_address_id}
     credit_adjustment = {"action": models.Action.INCREASE, "amount": 100, "idempotency_key": "adjustment"}
     logo = models.UploadOrganizationLogoFile(file_name="logo.png", content=b"logo", content_type="image/png")
@@ -51,7 +73,13 @@ def route_arguments(seed: ClerkSeed, route: ClerkRoute) -> dict[str, object]:
         ("users", "delete_backup_codes"): user,
         ("users", "delete_passkey"): {**user, "passkey_identification_id": "passkey_seed"},
         ("users", "list_trusted_devices"): user,
-        ("users", "revoke_trusted_device"): {**user, "trusted_device_id": "device_seed"},
+        ("users", "revoke_trusted_device"): {**user, "trusted_device_id": biometric_credential_id},
+        ("users", "list_biometric_credentials"): user,
+        ("users", "revoke_biometric_credential"): {
+            **user,
+            "biometric_credential_id": biometric_credential_id,
+        },
+        ("users", "merge"): {**user, "from_user_id": seed.other_user_id},
         ("users", "delete_web3_wallet"): {**user, "web3_wallet_identification_id": "wallet_seed"},
         ("users", "delete_totp"): user,
         ("users", "delete_external_account"): {**user, "external_account_id": "account_seed"},
@@ -113,6 +141,8 @@ def route_arguments(seed: ClerkSeed, route: ClerkRoute) -> dict[str, object]:
             "request_origin": "https://app.example.test",
         },
         ("sessions", "revoke"): session,
+        ("sessions", "update"): {**session, "expire_at": datetime.now(UTC) + SESSION_EXTENSION},
+        ("sessions", "get_reverification"): {**session, "reverification_id": seed.reverification_id},
         ("sessions", "create_token"): session,
         ("sessions", "create_token_from_template"): {**session, "template_name": "template"},
         ("jwks", "get_jwks"): {},
@@ -124,6 +154,7 @@ def route_arguments(seed: ClerkSeed, route: ClerkRoute) -> dict[str, object]:
         ("invitations", "bulk_create"): {"request": [models.RequestBody(email_address="bulk@example.test")]},
         ("invitations", "list"): {"status": models.ListInvitationsQueryParamStatus.PENDING},
         ("invitations", "revoke"): {"invitation_id": seed.invitation_id},
+        ("invitations", "delete"): {"invitation_id": seed.invitation_id},
     }
 
     return arguments[(route.service, route.operation)]

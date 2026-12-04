@@ -38,15 +38,21 @@ SERVICE_CONTRACTS: Final[tuple[tuple[type[object], type[object], frozenset[str]]
         frozenset(
             {
                 "add",
+                "add_biometric_credential",
                 "email_address_owner",
                 "email_holder",
+                "get_unlocked_user_or_error",
                 "get_user_or_error",
                 "reset",
                 "set_email_addresses",
             }
         ),
     ),
-    (OrganizationsSDK, MockOrganizationsClient, frozenset({"add", "find", "get_or_error", "reset"})),
+    (
+        OrganizationsSDK,
+        MockOrganizationsClient,
+        frozenset({"add", "find", "get_or_error", "reassign_roles", "reset"}),
+    ),
     (
         OrganizationMembershipsSDK,
         MockOrganizationMembershipsClient,
@@ -54,6 +60,7 @@ SERVICE_CONTRACTS: Final[tuple[tuple[type[object], type[object], frozenset[str]]
             {
                 "get",
                 "get_stored_or_error",
+                "move_user",
                 "page",
                 "present",
                 "public_user_data_value",
@@ -67,7 +74,9 @@ SERVICE_CONTRACTS: Final[tuple[tuple[type[object], type[object], frozenset[str]]
     (
         Sessions,
         MockSessionsClient,
-        frozenset({"get_or_error", "issue_token", "remove_user", "reset", "set_status"}),
+        frozenset(
+            {"add_reverification", "end_user_sessions", "get_or_error", "issue_token", "reset", "set_status"}
+        ),
     ),
     (JwksSDK, MockJwksClient, frozenset()),
     (SignInTokens, MockSignInTokensClient, frozenset({"reset"})),

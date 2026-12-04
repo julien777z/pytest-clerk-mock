@@ -30,7 +30,15 @@ if TYPE_CHECKING:
     from pytest_clerk_mock.services.users import MockUsersClient
 
 SESSION_LIFETIME: Final[timedelta] = timedelta(days=7)
+SHORTEST_SESSION_EXPIRY: Final[timedelta] = timedelta(minutes=5)
+LONGEST_SESSION_EXPIRY: Final[timedelta] = timedelta(days=3650)
+UPDATABLE_SESSION_STATUSES: Final[frozenset[models.Status]] = frozenset(
+    {models.Status.ACTIVE, models.Status.PENDING}
+)
+
 SIGNED_OUT_MESSAGE: Final[str] = "You are signed out."
+SESSION_NOT_UPDATABLE_MESSAGE: Final[str] = "Only an active or pending session can be updated."
+EXPIRE_AT_OUT_OF_RANGE_MESSAGE: Final[str] = "expire_at must be between 5 minutes and 10 years from now."
 
 
 class MockSessionsClient:
@@ -42,11 +50,13 @@ class MockSessionsClient:
         self._users = users
         self._organization_memberships = organization_memberships
         self._sessions: dict[str, models.Session] = {}
+        self._reverifications: dict[str, models.Reverification] = {}
 
     def reset(self) -> None:
-        """Clear every stored session."""
+        """Clear every stored session and reverification."""
 
         self._sessions.clear()
+        self._reverifications.clear()
 
     def get_or_error(self, session_id: str) -> models.Session:
         """Return a stored session, or raise the Clerk not-found error."""
@@ -67,11 +77,11 @@ class MockSessionsClient:
 
         return updated
 
-    def remove_user(self, user_id: str) -> None:
-        """Mark every session a user holds as removed."""
+    def end_user_sessions(self, user_id: str, status: models.Status) -> None:
+        """Move every session a user holds to an ended status."""
 
         for session in [session for session in self._sessions.values() if session.user_id == user_id]:
-            self.set_status(session.id, models.Status.REMOVED)
+            self.set_status(session.id, status)
 
     def issue_token(self, session_id: str, expires_in_seconds: OptionalNullable[int] = UNSET) -> str:
         """Issue a signed session token for a stored session."""
@@ -190,10 +200,96 @@ class MockSessionsClient:
         self,
         *,
         session_id: str,
+        reset_client_trust: bool | None = False,
     ) -> models.Session:
         """End a session so it can issue no more tokens."""
 
+        _ = reset_client_trust
+
         return self.set_status(session_id, models.Status.REVOKED)
+
+    def update(
+        self,
+        *,
+        session_id: str,
+        expire_at: datetime,
+    ) -> models.Session:
+        """Change when an active or pending session expires."""
+
+        session = self.get_or_error(session_id)
+        now = datetime.now(expire_at.tzinfo)
+
+        if session.status not in UPDATABLE_SESSION_STATUSES:
+            raise create_clerk_error(
+                status_code=HTTPStatus.BAD_REQUEST,
+                code=ClerkErrorCode.SESSION_NOT_UPDATABLE,
+                message=SESSION_NOT_UPDATABLE_MESSAGE,
+                response_text=SESSION_NOT_UPDATABLE_MESSAGE,
+            )
+
+        if not now + SHORTEST_SESSION_EXPIRY <= expire_at <= now + LONGEST_SESSION_EXPIRY:
+            raise create_clerk_error(
+                status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
+                code=ClerkErrorCode.INVALID_VALUE,
+                message=EXPIRE_AT_OUT_OF_RANGE_MESSAGE,
+                response_text=EXPIRE_AT_OUT_OF_RANGE_MESSAGE,
+            )
+
+        expires = clerk_milliseconds(expire_at)
+        updated = session.model_copy(
+            update={
+                "expire_at": expires,
+                "abandon_at": max(session.abandon_at, expires),
+                "updated_at": clerk_milliseconds(now),
+            }
+        )
+
+        self._sessions[session_id] = updated
+
+        return updated
+
+    def add_reverification(
+        self,
+        session_id: str,
+        level: models.Level = models.Level.FIRST_FACTOR,
+    ) -> models.Reverification:
+        """Record a completed reverification of a session at the given level."""
+
+        session = self.get_or_error(session_id)
+        verified_at = clerk_milliseconds(datetime.now())
+        reverification = models.Reverification(
+            object=models.ReverificationObject.REVERIFICATION,
+            id=generate_clerk_id("rev"),
+            session_id=session_id,
+            user_id=session.user_id,
+            level=level,
+            status=models.ReverificationStatus.COMPLETE,
+            first_factor_verified_at=None if level is models.Level.SECOND_FACTOR else verified_at,
+            second_factor_verified_at=None if level is models.Level.FIRST_FACTOR else verified_at,
+            created_at=verified_at,
+            updated_at=verified_at,
+        )
+
+        self._reverifications[reverification.id] = reverification
+
+        return reverification
+
+    def get_reverification(
+        self,
+        *,
+        session_id: str,
+        reverification_id: str,
+    ) -> models.Reverification:
+        """Get a reverification scoped to a session."""
+
+        self.get_or_error(session_id)
+
+        reverification = self._reverifications.get(reverification_id)
+
+        if reverification is None or reverification.session_id != session_id:
+            raise create_clerk_not_found_error(resource="Reverification", identifier=reverification_id)
+
+        return reverification
 
     def create_token(
         self,

@@ -18,6 +18,8 @@ class MockOrganization(BaseModel):
     private_metadata: dict[str, Any] = Field(default_factory=dict)
     max_allowed_memberships: int = 0
     admin_delete_enabled: bool = False
+    self_serve_sso_enabled: bool = False
+    self_serve_directory_sync_enabled: bool = False
     created_at: int = 0
     updated_at: int = 0
     members_count: int | None = None

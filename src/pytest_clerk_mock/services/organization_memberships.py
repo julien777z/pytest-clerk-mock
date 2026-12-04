@@ -62,6 +62,24 @@ class MockOrganizationMembershipsClient:
         ]:
             del self._organizations.memberships[key]
 
+    def move_user(self, from_user_id: str, user_id: str) -> None:
+        """Hand a user's organization memberships to another user."""
+
+        for key, membership in list(self._organizations.memberships.items()):
+            if membership.user_id != from_user_id:
+                continue
+
+            del self._organizations.memberships[key]
+
+            target_key = MEMBERSHIP_KEY_TEMPLATE.format(
+                organization_id=membership.organization_id, user_id=user_id
+            )
+
+            if target_key not in self._organizations.memberships:
+                self._organizations.memberships[target_key] = membership.model_copy(
+                    update={"user_id": user_id, "updated_at": clerk_milliseconds(datetime.now())}
+                )
+
     def page(
         self, memberships: list[MockOrganizationMembership], limit: int | None, offset: int | None
     ) -> MockOrganizationMembershipsResponse:
