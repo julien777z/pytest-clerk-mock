@@ -1,9 +1,12 @@
+from http import HTTPStatus
+
 import jwt
 import pytest
 from clerk_backend_api import Clerk
 from clerk_backend_api.models import ClerkErrors, CreateSignInTokenRequestBody, SignInTokenStatus
 
 from pytest_clerk_mock.client import MockClerkClient
+from pytest_clerk_mock.models.errors import ClerkErrorCode
 from pytest_clerk_mock.tokens import SESSION_TOKEN_ALGORITHM, SIGN_IN_TICKET_ALGORITHM, sign_in_ticket_secret
 
 
@@ -51,3 +54,18 @@ class TestSignInTokens:
 
         with pytest.raises(ClerkErrors):
             clerk.sign_in_tokens.create(request=CreateSignInTokenRequestBody(user_id="user_missing"))
+
+    def test_locked_user_is_refused_when_lockout_is_honored(self, clerk: Clerk) -> None:
+        """Test that a locked user is refused a ticket with user_locked only when lockout is honored."""
+
+        user = clerk.users.create(email_address=["locked@example.test"], locked=True)
+
+        clerk.sign_in_tokens.create(request=CreateSignInTokenRequestBody(user_id=user.id))
+
+        with pytest.raises(ClerkErrors) as error:
+            clerk.sign_in_tokens.create(
+                request=CreateSignInTokenRequestBody(user_id=user.id, honor_lockout=True)
+            )
+
+        assert error.value.raw_response.status_code == HTTPStatus.FORBIDDEN
+        assert error.value.data.errors[0].code == ClerkErrorCode.USER_LOCKED

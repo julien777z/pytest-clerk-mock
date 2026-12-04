@@ -49,7 +49,9 @@ class MockSignInTokensClient:
 
         user_id = get_request_value(request, "user_id")
 
-        self._users.get_user_or_error(user_id)
+        self._users.get_unlocked_user_or_error(
+            user_id, honor_lockout=bool(get_request_value(request, "honor_lockout"))
+        )
 
         issued_at = datetime.now(UTC)
         lifetime = resolve_optional_nullable(get_request_value(request, "expires_in_seconds"))
