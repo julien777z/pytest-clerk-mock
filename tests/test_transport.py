@@ -20,6 +20,7 @@ USER_PATH = "/v1/users/{user_id}"
 FAULT_ERROR = models.ClerkError(code=ClerkErrorCode.MOCK_ERROR, message="Fault", long_message="Mocked fault.")
 RETRY_WITHIN_TEN_SECONDS = RetryConfig("backoff", BackoffStrategy(500, 5000, 1.5, 10000), True)
 REAL_TIME_BUDGET = timedelta(seconds=1)
+SERVICE_BUG_MESSAGE = "service bug"
 
 
 class TestRoutes:
@@ -164,6 +165,30 @@ class TestErrors:
         assert timedelta(seconds=time.monotonic() - started) < REAL_TIME_BUDGET
         assert sum(mock_clerk.retry_waits) > RETRY_WITHIN_TEN_SECONDS.backoff.max_elapsed_time / 1000
         assert len(mock_clerk.requests) == len(mock_clerk.retry_waits) + 1
+
+    @pytest.mark.parametrize("asynchronous", (False, True), ids=("sync", "async"))
+    async def test_service_bug_reaches_the_test_unretried(
+        self, mock_clerk: MockClerkClient, monkeypatch: pytest.MonkeyPatch, asynchronous: bool
+    ) -> None:
+        """Test that an exception a service raises reaches the caller as itself, sent once, not as a 5XX."""
+
+        def raise_service_bug(**_: object) -> None:
+            """Stand in for a service method with a programming error."""
+
+            raise TypeError(SERVICE_BUG_MESSAGE)
+
+        users = mock_clerk.sdk(retry_config=RETRY_WITHIN_TEN_SECONDS).users
+
+        monkeypatch.setattr(mock_clerk.users, "list", raise_service_bug)
+
+        with pytest.raises(TypeError, match=SERVICE_BUG_MESSAGE):
+            if asynchronous:
+                await users.list_async()
+            else:
+                users.list()
+
+        assert len(mock_clerk.requests) == 1
+        assert mock_clerk.retry_waits == []
 
     def test_fail_connection_raises_transport_error(
         self, mock_clerk: MockClerkClient, clerk_seed: ClerkSeed
