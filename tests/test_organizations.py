@@ -187,6 +187,15 @@ class TestOrganizationGet:
 class TestOrganizationUpdate:
     """Tests for updating organizations."""
 
+    def test_stores_admin_delete_enabled(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """Test that letting admins delete the organization is stored."""
+
+        organization = clerk.organizations.create(request=models.CreateOrganizationRequestBody(name="Acme"))
+
+        clerk.organizations.update(organization_id=organization.id, admin_delete_enabled=True)
+
+        assert clerk.organizations.get(organization_id=organization.id).admin_delete_enabled is True
+
     def test_update_enables_self_serve_features(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """Test that the self-serve SSO and directory sync switches are stored."""
 

@@ -294,7 +294,7 @@ class MockOrganizationsClient:
     ) -> models.Organization:
         """Update an organization by ID."""
 
-        _ = admin_delete_enabled, created_at
+        _ = created_at
         organization = self.get(
             organization_id=organization_id,
         )
@@ -304,6 +304,7 @@ class MockOrganizationsClient:
             "name": resolve_optional_nullable(name),
             "slug": resolve_optional_nullable(slug),
             "max_allowed_memberships": resolve_optional_nullable(max_allowed_memberships),
+            "admin_delete_enabled": resolve_optional_nullable(admin_delete_enabled),
             "self_serve_sso_enabled": resolve_optional_nullable(self_serve_sso_enabled),
             "self_serve_directory_sync_enabled": resolve_optional_nullable(self_serve_directory_sync_enabled),
             "role_set_key": resolved_role_set_key,
