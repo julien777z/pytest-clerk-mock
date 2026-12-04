@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Final, Iterable, List, Mapping
+from typing import Final, Iterable, List
 
-from clerk_backend_api import models, utils
-from clerk_backend_api.types import UNSET, OptionalNullable
+from clerk_backend_api import models
+from clerk_backend_api.types import UNSET
 
 from pytest_clerk_mock.utils import (
     SIGN_IN_TICKET_URL,
@@ -82,14 +82,8 @@ class MockInvitationsClient:
         request: (
             models.CreateInvitationRequestBody | models.CreateInvitationRequestBodyTypedDict | None
         ) = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.Invitation:
         """Invite an email address to sign up."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         return self.invite(request)
 
@@ -97,14 +91,8 @@ class MockInvitationsClient:
         self,
         *,
         request: Iterable[models.RequestBody] | Iterable[models.RequestBodyTypedDict] | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> List[models.Invitation]:
         """Invite several email addresses at once."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         return [self.invite(item) for item in request or []]
 
@@ -117,14 +105,10 @@ class MockInvitationsClient:
         paginated: bool | None = None,
         limit: int | None = 10,
         offset: int | None = 0,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> List[models.Invitation]:
         """List invitations matching a status and an email address search."""
 
-        _ = paginated, retries, server_url, timeout_ms, http_headers
+        _ = paginated
 
         sort_field = (order_by or "-created_at").removeprefix(DESCENDING_PREFIX).removeprefix("+")
         matching = sorted(
@@ -146,14 +130,8 @@ class MockInvitationsClient:
         self,
         *,
         invitation_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.InvitationRevoked:
         """Revoke a pending invitation."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         if invitation_id not in self._invitations:
             raise create_clerk_not_found_error(resource="Invitation", identifier=invitation_id)
@@ -169,91 +147,3 @@ class MockInvitationsClient:
         self._invitations[invitation_id] = revoked
 
         return models.InvitationRevoked.model_validate(revoked.model_dump(by_alias=True))
-
-    async def create_async(
-        self,
-        *,
-        request: (
-            models.CreateInvitationRequestBody | models.CreateInvitationRequestBodyTypedDict | None
-        ) = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.Invitation:
-        """Async version of create."""
-
-        return self.create(
-            request=request,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def bulk_create_async(
-        self,
-        *,
-        request: Iterable[models.RequestBody] | Iterable[models.RequestBodyTypedDict] | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> List[models.Invitation]:
-        """Async version of bulk_create."""
-
-        return self.bulk_create(
-            request=request,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def list_async(
-        self,
-        *,
-        status: models.ListInvitationsQueryParamStatus | None = None,
-        query: str | None = None,
-        order_by: str | None = "-created_at",
-        paginated: bool | None = None,
-        limit: int | None = 10,
-        offset: int | None = 0,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> List[models.Invitation]:
-        """Async version of list."""
-
-        return self.list(
-            status=status,
-            query=query,
-            order_by=order_by,
-            paginated=paginated,
-            limit=limit,
-            offset=offset,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def revoke_async(
-        self,
-        *,
-        invitation_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.InvitationRevoked:
-        """Async version of revoke."""
-
-        return self.revoke(
-            invitation_id=invitation_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )

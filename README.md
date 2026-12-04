@@ -78,8 +78,9 @@ The transport serves every operation of these SDK services under `https://api.cl
 | `invitations` | `mock_clerk.invitations.issued` |
 | `jwks` | the public key that verifies session tokens |
 
-Each service on `mock_clerk` is the seeding API: its methods, `_async` twins included, take the
-SDK's own parameters, so a test seeds state with the same calls it makes through the SDK:
+Each service on `mock_clerk` is the seeding API: its synchronous methods take the SDK's own
+parameters, apart from the request options (`retries`, `server_url`, `timeout_ms` and
+`http_headers`), so a test seeds state with the same calls it makes through the SDK:
 
 ```python
 user = mock_clerk.users.create(email_address=["person@example.test"])
@@ -186,8 +187,8 @@ poetry run ruff check .
 poetry run black --check .
 ```
 
-The contract tests check that every public method of each served SDK service exists on the mock
-with the SDK's signature and has a route.
+The contract tests check that every operation of each served SDK service has a route, its `_async`
+method included, and a mock method taking the operation's parameters.
 
 ## License
 

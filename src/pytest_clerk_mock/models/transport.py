@@ -1,14 +1,11 @@
 import re
 from collections.abc import Mapping
 from http import HTTPStatus
-from typing import Final
 
 import httpx
 from clerk_backend_api import models
 from clerk_backend_api.types import BaseModel as ClerkBaseModel
 from pydantic import BaseModel, ConfigDict
-
-REQUEST_PARAMETER: Final[str] = "request"
 
 
 class ClerkRoute(BaseModel):
@@ -22,15 +19,14 @@ class ClerkRoute(BaseModel):
     path: str
     pattern: re.Pattern[str]
     request_model: type[ClerkBaseModel] | None
-    takes_request: bool
     request_is_list: bool
     arguments: Mapping[str, tuple[str, ...]]
 
     def bind(self, request_model: ClerkBaseModel | list[ClerkBaseModel] | None) -> dict[str, object]:
         """Return the service method's keyword arguments for a parsed request model."""
 
-        if self.takes_request:
-            return {} if request_model is None else {REQUEST_PARAMETER: request_model}
+        if request_model is None:
+            return {}
 
         arguments: dict[str, object] = {}
 
@@ -78,13 +74,3 @@ class ClerkConnectionFault(ClerkFaultBase):
 
 
 ClerkFault = ClerkErrorFault | ClerkConnectionFault
-
-
-class ResolvedOperation(BaseModel):
-    """The mock service operation serving a request, and its keyword arguments."""
-
-    model_config = ConfigDict(arbitrary_types_allowed=True)
-
-    service: object
-    operation: str
-    arguments: dict[str, object]

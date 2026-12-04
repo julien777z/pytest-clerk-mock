@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Final, Iterable, Mapping
 
-from clerk_backend_api import models, utils
+from clerk_backend_api import models
 from clerk_backend_api.types import UNSET, OptionalNullable
 
 from pytest_clerk_mock.interfaces.organization_requests import MetadataDict
@@ -136,14 +136,8 @@ class MockOrganizationsClient:
         request: (
             models.CreateOrganizationRequestBody | models.CreateOrganizationRequestBodyTypedDict | None
         ) = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.Organization:
         """Create a new organization using Clerk-style request payloads."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         request_payload = request or {"name": ""}
         resolved_name = get_request_value(request_payload, "name")
@@ -187,21 +181,10 @@ class MockOrganizationsClient:
         organization_id: str,
         include_members_count: bool | None = None,
         include_missing_member_with_elevated_permissions: bool | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.Organization:
         """Get an organization by ID."""
 
-        _ = (
-            include_members_count,
-            include_missing_member_with_elevated_permissions,
-            retries,
-            server_url,
-            timeout_ms,
-            http_headers,
-        )
+        _ = include_members_count, include_missing_member_with_elevated_permissions
 
         return self.get_or_error(organization_id)
 
@@ -216,25 +199,13 @@ class MockOrganizationsClient:
         order_by: str | None = "-created_at",
         limit: int | None = 10,
         offset: int | None = 0,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.Organizations:
         """List organizations with Clerk-style filters."""
 
         user_id = list(user_id) if user_id is not None else None
         organization_id = list(organization_id) if organization_id is not None else None
 
-        _ = (
-            include_members_count,
-            include_missing_member_with_elevated_permissions,
-            user_id,
-            retries,
-            server_url,
-            timeout_ms,
-            http_headers,
-        )
+        _ = include_members_count, include_missing_member_with_elevated_permissions, user_id
         organizations = list(self._organizations.values())
 
         if query:
@@ -281,20 +252,12 @@ class MockOrganizationsClient:
         admin_delete_enabled: OptionalNullable[bool] = UNSET,
         created_at: OptionalNullable[str] = UNSET,
         role_set_key: OptionalNullable[str] = UNSET,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.Organization:
         """Update an organization by ID."""
 
-        _ = admin_delete_enabled, created_at, retries, server_url, timeout_ms, http_headers
+        _ = admin_delete_enabled, created_at
         organization = self.get(
             organization_id=organization_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
         )
         update_data = {
             "name": resolve_optional_nullable(name),
@@ -312,20 +275,11 @@ class MockOrganizationsClient:
         self,
         *,
         organization_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.DeletedObject:
         """Delete an organization by ID."""
 
-        _ = retries, server_url, timeout_ms, http_headers
         organization = self.get(
             organization_id=organization_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
         )
         self._organizations.pop(organization_id)
 
@@ -340,14 +294,8 @@ class MockOrganizationsClient:
         self,
         *,
         organization_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.Organization:
         """Delete an organization's logo."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         organization = self.get_or_error(organization_id)
         updated_organization = organization.model_copy(update={"image_url": "", "has_image": False})
@@ -359,14 +307,9 @@ class MockOrganizationsClient:
         self,
         *,
         organization_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.CommerceSubscription:
         """Return a placeholder billing subscription for an organization."""
 
-        _ = retries, server_url, timeout_ms, http_headers
         self.get_or_error(organization_id)
 
         return build_commerce_subscription(payer_id=organization_id)
@@ -377,14 +320,9 @@ class MockOrganizationsClient:
         organization_id: str,
         public_metadata: Mapping[str, Any] | None = None,
         private_metadata: Mapping[str, Any] | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.Organization:
         """Merge metadata into an organization."""
 
-        _ = retries, server_url, timeout_ms, http_headers
         organization = self.get_or_error(organization_id)
         updated_organization = organization.model_copy(
             update={
@@ -402,14 +340,10 @@ class MockOrganizationsClient:
         organization_id: str,
         file: models.UploadOrganizationLogoFile | models.UploadOrganizationLogoFileTypedDict,
         uploader_user_id: str | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.OrganizationWithLogo:
         """Return an OrganizationWithLogo payload for the uploaded logo."""
 
-        _ = uploader_user_id, retries, server_url, timeout_ms, http_headers
+        _ = uploader_user_id
         organization = self.get_or_error(organization_id)
         image_name = get_request_value(file, "name") or "organization-logo"
         image_url = f"https://img.clerk.mock/{organization_id}/{image_name}"
@@ -420,221 +354,6 @@ class MockOrganizationsClient:
 
         return _build_organization_with_logo(organization, image_url=image_url)
 
-    async def get_async(
-        self,
-        *,
-        organization_id: str,
-        include_members_count: bool | None = None,
-        include_missing_member_with_elevated_permissions: bool | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.Organization:
-        """Async version of get."""
-
-        return self.get(
-            organization_id=organization_id,
-            include_members_count=include_members_count,
-            include_missing_member_with_elevated_permissions=(
-                include_missing_member_with_elevated_permissions
-            ),
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def list_async(
-        self,
-        *,
-        include_members_count: bool | None = None,
-        include_missing_member_with_elevated_permissions: bool | None = None,
-        query: str | None = None,
-        user_id: Iterable[str] | None = None,
-        organization_id: Iterable[str] | None = None,
-        order_by: str | None = "-created_at",
-        limit: int | None = 10,
-        offset: int | None = 0,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.Organizations:
-        """Async version of list."""
-
-        return self.list(
-            include_members_count=include_members_count,
-            include_missing_member_with_elevated_permissions=(
-                include_missing_member_with_elevated_permissions
-            ),
-            query=query,
-            user_id=user_id,
-            organization_id=organization_id,
-            order_by=order_by,
-            limit=limit,
-            offset=offset,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def create_async(
-        self,
-        *,
-        request: (
-            models.CreateOrganizationRequestBody | models.CreateOrganizationRequestBodyTypedDict | None
-        ) = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.Organization:
-        """Async version of create."""
-
-        return self.create(
-            request=request,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def update_async(
-        self,
-        *,
-        organization_id: str,
-        name: OptionalNullable[str] = UNSET,
-        slug: OptionalNullable[str] = UNSET,
-        max_allowed_memberships: OptionalNullable[int] = UNSET,
-        admin_delete_enabled: OptionalNullable[bool] = UNSET,
-        created_at: OptionalNullable[str] = UNSET,
-        role_set_key: OptionalNullable[str] = UNSET,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.Organization:
-        """Async version of update."""
-
-        return self.update(
-            organization_id=organization_id,
-            name=name,
-            slug=slug,
-            max_allowed_memberships=max_allowed_memberships,
-            admin_delete_enabled=admin_delete_enabled,
-            created_at=created_at,
-            role_set_key=role_set_key,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def delete_async(
-        self,
-        *,
-        organization_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.DeletedObject:
-        """Async version of delete."""
-
-        return self.delete(
-            organization_id=organization_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def delete_logo_async(
-        self,
-        *,
-        organization_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.Organization:
-        """Async version of delete_logo."""
-
-        return self.delete_logo(
-            organization_id=organization_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def get_billing_subscription_async(
-        self,
-        *,
-        organization_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.CommerceSubscription:
-        """Async version of get_billing_subscription."""
-
-        return self.get_billing_subscription(
-            organization_id=organization_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def merge_metadata_async(
-        self,
-        *,
-        organization_id: str,
-        public_metadata: Mapping[str, Any] | None = None,
-        private_metadata: Mapping[str, Any] | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.Organization:
-        """Async version of merge_metadata."""
-
-        return self.merge_metadata(
-            organization_id=organization_id,
-            public_metadata=public_metadata,
-            private_metadata=private_metadata,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def upload_logo_async(
-        self,
-        *,
-        organization_id: str,
-        file: models.UploadOrganizationLogoFile | models.UploadOrganizationLogoFileTypedDict,
-        uploader_user_id: str | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.OrganizationWithLogo:
-        """Async version of upload_logo."""
-
-        return self.upload_logo(
-            organization_id=organization_id,
-            file=file,
-            uploader_user_id=uploader_user_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
     def adjust_billing_credit_balance(
         self,
         *,
@@ -644,14 +363,10 @@ class MockOrganizationsClient:
         idempotency_key: str,
         currency: str | None = None,
         note: str | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.CommerceCreditLedgerResponse:
         """Adjust an organization's billing credit balance."""
 
-        _ = action, idempotency_key, note, retries, server_url, timeout_ms, http_headers
+        _ = action, idempotency_key, note
         self.get_or_error(organization_id)
 
         return build_commerce_credit_ledger_response(
@@ -664,14 +379,9 @@ class MockOrganizationsClient:
         self,
         *,
         organization_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.CommerceCreditBalanceResponse:
         """Return a placeholder billing credit balance for an organization."""
 
-        _ = retries, server_url, timeout_ms, http_headers
         self.get_or_error(organization_id)
 
         return build_commerce_credit_balance_response()
@@ -682,14 +392,9 @@ class MockOrganizationsClient:
         organization_id: str,
         public_metadata: Mapping[str, Any] | None = None,
         private_metadata: Mapping[str, Any] | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.Organization:
         """Replace metadata on an organization."""
 
-        _ = retries, server_url, timeout_ms, http_headers
         organization = self.get_or_error(organization_id)
         update_data: dict[str, Any] = {}
 
@@ -703,74 +408,3 @@ class MockOrganizationsClient:
         self._organizations[organization_id] = updated_organization
 
         return updated_organization
-
-    async def adjust_billing_credit_balance_async(
-        self,
-        *,
-        organization_id: str,
-        amount: int,
-        action: models.Action,
-        idempotency_key: str,
-        currency: str | None = None,
-        note: str | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.CommerceCreditLedgerResponse:
-        """Async version of adjust_billing_credit_balance."""
-
-        return self.adjust_billing_credit_balance(
-            organization_id=organization_id,
-            amount=amount,
-            action=action,
-            idempotency_key=idempotency_key,
-            currency=currency,
-            note=note,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def get_billing_credit_balance_async(
-        self,
-        *,
-        organization_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.CommerceCreditBalanceResponse:
-        """Async version of get_billing_credit_balance."""
-
-        return self.get_billing_credit_balance(
-            organization_id=organization_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def replace_metadata_async(
-        self,
-        *,
-        organization_id: str,
-        public_metadata: Mapping[str, Any] | None = None,
-        private_metadata: Mapping[str, Any] | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.Organization:
-        """Async version of replace_metadata."""
-
-        return self.replace_metadata(
-            organization_id=organization_id,
-            public_metadata=public_metadata,
-            private_metadata=private_metadata,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )

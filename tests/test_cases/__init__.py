@@ -1,3 +1,3 @@
-from tests.test_cases.routes import route_arguments
+from tests.test_cases.routes import SDK_ASYNC_METHOD_SUFFIX, route_arguments
 
-__all__ = ["route_arguments"]
+__all__ = ["SDK_ASYNC_METHOD_SUFFIX", "route_arguments"]

@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Final, Mapping
+from typing import Final
 
-from clerk_backend_api import models, utils
-from clerk_backend_api.types import UNSET, OptionalNullable
+from clerk_backend_api import models
 
 from pytest_clerk_mock.models.auth import SignInTicketClaims
 from pytest_clerk_mock.services.users import MockUsersClient
@@ -45,14 +44,8 @@ class MockSignInTokensClient:
         request: (
             models.CreateSignInTokenRequestBody | models.CreateSignInTokenRequestBodyTypedDict | None
         ) = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.SignInToken:
         """Issue a sign-in ticket for a user."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         user_id = get_request_value(request, "user_id")
 
@@ -88,14 +81,8 @@ class MockSignInTokensClient:
         self,
         *,
         sign_in_token_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.SignInToken:
         """Revoke a pending sign-in ticket."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         if sign_in_token_id not in self._tokens:
             raise create_clerk_not_found_error(resource="Sign-in token", identifier=sign_in_token_id)
@@ -110,43 +97,3 @@ class MockSignInTokensClient:
         self._tokens[sign_in_token_id] = revoked
 
         return revoked
-
-    async def create_async(
-        self,
-        *,
-        request: (
-            models.CreateSignInTokenRequestBody | models.CreateSignInTokenRequestBodyTypedDict | None
-        ) = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.SignInToken:
-        """Async version of create."""
-
-        return self.create(
-            request=request,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def revoke_async(
-        self,
-        *,
-        sign_in_token_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.SignInToken:
-        """Async version of revoke."""
-
-        return self.revoke(
-            sign_in_token_id=sign_in_token_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )

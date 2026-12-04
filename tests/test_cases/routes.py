@@ -1,8 +1,12 @@
+from typing import Final
+
 from clerk_backend_api import models
 
 from pytest_clerk_mock.models.transport import ClerkRoute
 from tests.fixtures.seed import SEED_PASSWORD
 from tests.models.seed import ClerkSeed
+
+SDK_ASYNC_METHOD_SUFFIX: Final[str] = "_async"
 
 
 def route_arguments(seed: ClerkSeed, route: ClerkRoute) -> dict[str, object]:

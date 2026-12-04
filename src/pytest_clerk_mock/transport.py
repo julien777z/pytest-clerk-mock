@@ -32,11 +32,9 @@ from pydantic.fields import FieldInfo
 from pydantic_core import to_json
 
 from pytest_clerk_mock.models.transport import (
-    REQUEST_PARAMETER,
     ClerkConnectionFault,
     ClerkFault,
     ClerkRoute,
-    ResolvedOperation,
 )
 
 if TYPE_CHECKING:
@@ -46,8 +44,8 @@ CLERK_API_PATH_PREFIX: Final[str] = "/v1"
 CLERK_API_HOST_PATTERN: Final[re.Pattern[str]] = re.compile(r"https://api\.clerk\.com/.*")
 JSON_MEDIA_TYPE: Final[str] = "application/json"
 MULTIPART_MEDIA_TYPE: Final[str] = "multipart/form-data"
-ASYNC_METHOD_SUFFIX: Final[str] = "_async"
 BUILD_REQUEST_METHOD: Final[str] = "_build_request"
+REQUEST_PARAMETER: Final[str] = "request"
 SDK_MODELS_MODULE: Final[str] = "models"
 SDK_SERVICES: Final[dict[str, type[BaseSDK]]] = {
     "users": Users,
@@ -170,13 +168,12 @@ def build_clerk_route(service: str, sdk_class: type[BaseSDK], function: ast.Func
     keywords = {keyword.arg: keyword.value for keyword in build_request.keywords}
     parameters = {argument.arg for argument in function.args.kwonlyargs}
     path = CLERK_API_PATH_PREFIX + ast.literal_eval(keywords["path"])
-    takes_request = REQUEST_PARAMETER in parameters
     request_is_list = False
 
-    if takes_request:
+    if REQUEST_PARAMETER in parameters:
         hints = get_type_hints(getattr(sdk_class, function.name))
         request_model, request_is_list = sdk_model_from_annotation(hints[REQUEST_PARAMETER])
-        arguments: dict[str, tuple[str, ...]] = {}
+        arguments: dict[str, tuple[str, ...]] = {REQUEST_PARAMETER: ()}
     else:
         request_call = find_request_model_call(function)
         request_model = None if request_call is None else getattr(models, request_call.func.attr)
@@ -189,7 +186,6 @@ def build_clerk_route(service: str, sdk_class: type[BaseSDK], function: ast.Func
         path=path,
         pattern=compile_clerk_path(path),
         request_model=request_model,
-        takes_request=takes_request,
         request_is_list=request_is_list,
         arguments=arguments,
     )
@@ -344,37 +340,18 @@ class ClerkMockTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
         """Serve one synchronous SDK request."""
 
         request.read()
-        resolved = self.resolve(request)
 
-        if isinstance(resolved, httpx.Response):
-            return resolved
-
-        try:
-            result = getattr(resolved.service, resolved.operation)(**resolved.arguments)
-        except models.ClerkErrors as error:
-            return build_errors_response(error.raw_response.status_code, error.data)
-
-        return build_result_response(result)
+        return self.serve(request)
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        """Serve one asynchronous SDK request through the service's `_async` method."""
+        """Serve one asynchronous SDK request."""
 
         await request.aread()
-        resolved = self.resolve(request)
 
-        if isinstance(resolved, httpx.Response):
-            return resolved
+        return self.serve(request)
 
-        try:
-            operation = getattr(resolved.service, resolved.operation + ASYNC_METHOD_SUFFIX)
-            result = await operation(**resolved.arguments)
-        except models.ClerkErrors as error:
-            return build_errors_response(error.raw_response.status_code, error.data)
-
-        return build_result_response(result)
-
-    def resolve(self, request: httpx.Request) -> httpx.Response | ResolvedOperation:
-        """Return the fault response or the service operation that answers a recorded request."""
+    def serve(self, request: httpx.Request) -> httpx.Response:
+        """Record and answer one SDK request."""
 
         self.client.requests.append(request)
 
@@ -386,16 +363,24 @@ class ClerkMockTransport(httpx.BaseTransport, httpx.AsyncBaseTransport):
         for route in CLERK_ROUTES:
             match = route.pattern.fullmatch(request.url.path)
 
-            if route.method != request.method or match is None:
-                continue
-
-            return ResolvedOperation(
-                service=getattr(self.client, route.service),
-                operation=route.operation,
-                arguments=route.bind(parse_request_model(route, request, match)),
-            )
+            if route.method == request.method and match is not None:
+                return self.serve_operation(route, request, match)
 
         raise UnroutedClerkRequestError(request.method, request.url.path)
+
+    def serve_operation(
+        self, route: ClerkRoute, request: httpx.Request, match: re.Match[str]
+    ) -> httpx.Response:
+        """Answer a routed request through its service operation."""
+
+        operation = getattr(getattr(self.client, route.service), route.operation)
+
+        try:
+            result = operation(**route.bind(parse_request_model(route, request, match)))
+        except models.ClerkErrors as error:
+            return build_errors_response(error.raw_response.status_code, error.data)
+
+        return build_result_response(result)
 
     def serve_fault(self, fault: ClerkFault, request: httpx.Request) -> httpx.Response:
         """Consume one use of a fault and return its error response or raise its exception."""

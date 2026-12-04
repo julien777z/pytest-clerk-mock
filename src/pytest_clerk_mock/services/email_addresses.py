@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from typing import Final, Mapping
+from typing import Final
 
-from clerk_backend_api import models, utils
+from clerk_backend_api import models
 from clerk_backend_api.models.replaceuseremailaddressop import IdentificationStatus
 from clerk_backend_api.types import UNSET, OptionalNullable
 
@@ -61,14 +61,8 @@ class MockEmailAddressesClient:
         request: (
             models.CreateEmailAddressRequestBody | models.CreateEmailAddressRequestBodyTypedDict | None
         ) = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.EmailAddress:
         """Add an email address to a user."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         return self.attach(
             user_id=get_request_value(request, "user_id"),
@@ -81,14 +75,8 @@ class MockEmailAddressesClient:
         self,
         *,
         email_address_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.EmailAddress:
         """Get an email address by ID."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         return self.get_address_or_error(email_address_id)
 
@@ -96,14 +84,8 @@ class MockEmailAddressesClient:
         self,
         *,
         email_address_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.DeletedObject:
         """Remove an email address from its user."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         owner = self._users.email_address_owner(email_address_id)
         remaining = [email for email in owner.email_addresses if email.id != email_address_id]
@@ -124,14 +106,10 @@ class MockEmailAddressesClient:
         verified: OptionalNullable[bool] = UNSET,
         primary: OptionalNullable[bool] = UNSET,
         notify_primary_email_address_changed: OptionalNullable[bool] = False,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.EmailAddress:
         """Change whether an email address is verified or primary."""
 
-        _ = notify_primary_email_address_changed, retries, server_url, timeout_ms, http_headers
+        _ = notify_primary_email_address_changed
 
         owner = self._users.email_address_owner(email_address_id)
         resolved_verified = resolve_optional_nullable(verified)
@@ -166,14 +144,10 @@ class MockEmailAddressesClient:
         email_address: str,
         identification_status: IdentificationStatus | None = IdentificationStatus.VERIFIED,
         notify_primary_email_address_changed: OptionalNullable[bool] = False,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.EmailAddress:
         """Replace a user's primary email address with a new one."""
 
-        _ = notify_primary_email_address_changed, retries, server_url, timeout_ms, http_headers
+        _ = notify_primary_email_address_changed
 
         owner = self._users.get_user_or_error(user_id)
         previous = owner.primary_email_address_id
@@ -193,14 +167,8 @@ class MockEmailAddressesClient:
         self,
         *,
         email_address_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.VerificationResponse:
         """Start verifying an email address."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         self.get_address_or_error(email_address_id)
 
@@ -212,166 +180,11 @@ class MockEmailAddressesClient:
         email_address_id: str,
         verification_id: str,
         code: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.VerificationResponse:
         """Complete verifying an email address, accepting any code."""
 
-        _ = verification_id, code, retries, server_url, timeout_ms, http_headers
+        _ = verification_id, code
 
         self.update(email_address_id=email_address_id, verified=True)
 
         return build_verification_response(VERIFIED_STATUS)
-
-    async def create_async(
-        self,
-        *,
-        request: (
-            models.CreateEmailAddressRequestBody | models.CreateEmailAddressRequestBodyTypedDict | None
-        ) = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.EmailAddress:
-        """Async version of create."""
-
-        return self.create(
-            request=request,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def get_async(
-        self,
-        *,
-        email_address_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.EmailAddress:
-        """Async version of get."""
-
-        return self.get(
-            email_address_id=email_address_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def delete_async(
-        self,
-        *,
-        email_address_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.DeletedObject:
-        """Async version of delete."""
-
-        return self.delete(
-            email_address_id=email_address_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def update_async(
-        self,
-        *,
-        email_address_id: str,
-        verified: OptionalNullable[bool] = UNSET,
-        primary: OptionalNullable[bool] = UNSET,
-        notify_primary_email_address_changed: OptionalNullable[bool] = False,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.EmailAddress:
-        """Async version of update."""
-
-        return self.update(
-            email_address_id=email_address_id,
-            verified=verified,
-            primary=primary,
-            notify_primary_email_address_changed=notify_primary_email_address_changed,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def replace_for_user_async(
-        self,
-        *,
-        user_id: str,
-        email_address: str,
-        identification_status: IdentificationStatus | None = IdentificationStatus.VERIFIED,
-        notify_primary_email_address_changed: OptionalNullable[bool] = False,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.EmailAddress:
-        """Async version of replace_for_user."""
-
-        return self.replace_for_user(
-            user_id=user_id,
-            email_address=email_address,
-            identification_status=identification_status,
-            notify_primary_email_address_changed=notify_primary_email_address_changed,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def prepare_verification_async(
-        self,
-        *,
-        email_address_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.VerificationResponse:
-        """Async version of prepare_verification."""
-
-        return self.prepare_verification(
-            email_address_id=email_address_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def attempt_verification_async(
-        self,
-        *,
-        email_address_id: str,
-        verification_id: str,
-        code: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.VerificationResponse:
-        """Async version of attempt_verification."""
-
-        return self.attempt_verification(
-            email_address_id=email_address_id,
-            verification_id=verification_id,
-            code=code,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )

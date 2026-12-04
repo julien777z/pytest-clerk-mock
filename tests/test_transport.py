@@ -11,10 +11,10 @@ from pytest_httpx import HTTPXMock
 from pytest_clerk_mock import MockClerkClient, UnroutedClerkRequestError
 from pytest_clerk_mock.models.errors import ClerkErrorCode
 from pytest_clerk_mock.models.transport import ClerkRoute
-from pytest_clerk_mock.transport import ASYNC_METHOD_SUFFIX, CLERK_ROUTES
+from pytest_clerk_mock.transport import CLERK_ROUTES
 from tests.fixtures.seed import SEED_EMAIL
 from tests.models.seed import ClerkSeed
-from tests.test_cases import route_arguments
+from tests.test_cases import SDK_ASYNC_METHOD_SUFFIX, route_arguments
 
 USER_LIST_PATH = "/v1/users"
 USER_PATH = "/v1/users/{user_id}"
@@ -45,7 +45,9 @@ class TestRoutes:
     ) -> None:
         """Test that the SDK's asynchronous call is served and its response parses."""
 
-        operation = getattr(getattr(mock_clerk.sdk(), route.service), route.operation + ASYNC_METHOD_SUFFIX)
+        operation = getattr(
+            getattr(mock_clerk.sdk(), route.service), route.operation + SDK_ASYNC_METHOD_SUFFIX
+        )
 
         await operation(**route_arguments(clerk_seed, route))
 

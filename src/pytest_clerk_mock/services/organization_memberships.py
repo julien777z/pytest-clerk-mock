@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Iterable, Mapping
 
-from clerk_backend_api import models, utils
+from clerk_backend_api import models
 from clerk_backend_api.types import UNSET, OptionalNullable
 
 from pytest_clerk_mock.models.organization import (
@@ -89,14 +89,8 @@ class MockOrganizationMembershipsClient:
         role: str,
         public_metadata: OptionalNullable[Mapping[str, Any]] = UNSET,
         private_metadata: OptionalNullable[Mapping[str, Any]] = UNSET,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.OrganizationMembership:
         """Create a new organization membership."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         self._organizations.get_or_error(organization_id)
         self._users.get_user_or_error(user_id)
@@ -118,33 +112,6 @@ class MockOrganizationMembershipsClient:
         ] = membership
 
         return self.present(membership)
-
-    async def create_async(
-        self,
-        *,
-        organization_id: str,
-        user_id: str,
-        role: str,
-        public_metadata: OptionalNullable[Mapping[str, Any]] = UNSET,
-        private_metadata: OptionalNullable[Mapping[str, Any]] = UNSET,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.OrganizationMembership:
-        """Async version of create."""
-
-        return self.create(
-            organization_id=organization_id,
-            user_id=user_id,
-            role=role,
-            public_metadata=public_metadata,
-            private_metadata=private_metadata,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
 
     def get(
         self,
@@ -348,14 +315,9 @@ class MockOrganizationMembershipsClient:
         created_at_after: int | None = None,
         limit: int | None = DEFAULT_LIST_LIMIT,
         offset: int | None = 0,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.OrganizationMemberships:
         """List memberships with Clerk-compatible filter parameters."""
 
-        _ = retries, server_url, timeout_ms, http_headers
         user_id = list(user_id) if user_id is not None else None
         email_address = list(email_address) if email_address is not None else None
         phone_number = list(phone_number) if phone_number is not None else None
@@ -433,73 +395,14 @@ class MockOrganizationMembershipsClient:
 
         return self.page(memberships, limit, offset)
 
-    async def list_async(
-        self,
-        *,
-        organization_id: str,
-        order_by: str | None = None,
-        user_id: Iterable[str] | None = None,
-        email_address: Iterable[str] | None = None,
-        phone_number: Iterable[str] | None = None,
-        username: Iterable[str] | None = None,
-        web3_wallet: Iterable[str] | None = None,
-        role: Iterable[str] | None = None,
-        query: str | None = None,
-        email_address_query: str | None = None,
-        phone_number_query: str | None = None,
-        username_query: str | None = None,
-        name_query: str | None = None,
-        last_active_at_before: int | None = None,
-        last_active_at_after: int | None = None,
-        created_at_before: int | None = None,
-        created_at_after: int | None = None,
-        limit: int | None = DEFAULT_LIST_LIMIT,
-        offset: int | None = 0,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.OrganizationMemberships:
-        """Async version of list."""
-
-        _ = retries, server_url, timeout_ms, http_headers
-
-        return self.list(
-            organization_id=organization_id,
-            order_by=order_by,
-            user_id=user_id,
-            email_address=email_address,
-            phone_number=phone_number,
-            username=username,
-            web3_wallet=web3_wallet,
-            role=role,
-            query=query,
-            email_address_query=email_address_query,
-            phone_number_query=phone_number_query,
-            username_query=username_query,
-            name_query=name_query,
-            last_active_at_before=last_active_at_before,
-            last_active_at_after=last_active_at_after,
-            created_at_before=created_at_before,
-            created_at_after=created_at_after,
-            limit=limit,
-            offset=offset,
-        )
-
     def update(
         self,
         *,
         organization_id: str,
         user_id: str,
         role: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.OrganizationMembership:
         """Update a membership role."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         membership = self.get_stored_or_error(organization_id, user_id)
         updated = membership.model_copy(
@@ -519,14 +422,8 @@ class MockOrganizationMembershipsClient:
         user_id: str,
         public_metadata: Mapping[str, Any] | None = None,
         private_metadata: Mapping[str, Any] | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.OrganizationMembership:
         """Merge metadata into a membership."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         membership = self.get_stored_or_error(organization_id, user_id)
         updated = membership.model_copy(
@@ -545,67 +442,13 @@ class MockOrganizationMembershipsClient:
 
         return self.present(updated)
 
-    async def update_async(
-        self,
-        *,
-        organization_id: str,
-        user_id: str,
-        role: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.OrganizationMembership:
-        """Async version of update."""
-
-        return self.update(
-            organization_id=organization_id,
-            user_id=user_id,
-            role=role,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
-    async def update_metadata_async(
-        self,
-        *,
-        organization_id: str,
-        user_id: str,
-        public_metadata: Mapping[str, Any] | None = None,
-        private_metadata: Mapping[str, Any] | None = None,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.OrganizationMembership:
-        """Async version of update_metadata."""
-
-        return self.update_metadata(
-            organization_id=organization_id,
-            user_id=user_id,
-            public_metadata=public_metadata,
-            private_metadata=private_metadata,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )
-
     def delete(
         self,
         *,
         organization_id: str,
         user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
     ) -> models.OrganizationMembership:
         """Delete a membership."""
-
-        _ = retries, server_url, timeout_ms, http_headers
 
         deleted = self.present(self.get_stored_or_error(organization_id, user_id))
 
@@ -614,24 +457,3 @@ class MockOrganizationMembershipsClient:
         )
 
         return deleted
-
-    async def delete_async(
-        self,
-        *,
-        organization_id: str,
-        user_id: str,
-        retries: OptionalNullable[utils.RetryConfig] = UNSET,
-        server_url: str | None = None,
-        timeout_ms: int | None = None,
-        http_headers: Mapping[str, str] | None = None,
-    ) -> models.OrganizationMembership:
-        """Async version of delete."""
-
-        return self.delete(
-            organization_id=organization_id,
-            user_id=user_id,
-            retries=retries,
-            server_url=server_url,
-            timeout_ms=timeout_ms,
-            http_headers=http_headers,
-        )

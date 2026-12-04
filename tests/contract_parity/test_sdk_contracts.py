@@ -1,92 +1,64 @@
 import pytest
 
 from pytest_clerk_mock.client import MockClerkClient
-from pytest_clerk_mock.transport import ASYNC_METHOD_SUFFIX, CLERK_ROUTES
+from pytest_clerk_mock.transport import CLERK_ROUTES
 from tests.contract_parity.utils import (
     EXPECTED_CLIENT_METHODS,
     EXPECTED_CLIENT_PROPERTIES,
     EXPORTED_MODEL_CONTRACTS,
     SERVICE_CONTRACTS,
     assert_model_fields_cover_real_model,
-    assert_signature_matches,
     discover_public_methods,
-    iter_referenced_model_types,
+    discover_sdk_operations,
+    domain_parameter_names,
 )
+from tests.test_cases import SDK_ASYNC_METHOD_SUFFIX
 
 
 class TestSdkServiceContracts:
-    """Assert strict contract coverage for public Clerk SDK services."""
+    """Assert that each mock service serves its Clerk SDK service's operations."""
 
-    @pytest.mark.parametrize(
-        ("real_owner", "mock_owner", "helper_only_methods"),
-        SERVICE_CONTRACTS,
-    )
-    def test_mock_supports_every_public_sdk_method(
+    @pytest.mark.parametrize(("real_owner", "mock_owner", "helper_only_methods"), SERVICE_CONTRACTS)
+    def test_mock_supports_every_sdk_operation(
         self,
         real_owner: type[object],
         mock_owner: type[object],
         helper_only_methods: frozenset[str],
     ) -> None:
-        """Test that each mock service implements every public Clerk SDK method."""
+        """Test that each mock service has a method for every SDK operation, and only documented helpers."""
 
-        real_method_names = set(discover_public_methods(real_owner))
+        operations = set(discover_sdk_operations(real_owner))
         mock_method_names = set(discover_public_methods(mock_owner))
 
-        assert real_method_names - mock_method_names == set(), (
-            f"{mock_owner.__name__} is missing SDK methods from {real_owner.__name__}: "
-            f"{sorted(real_method_names - mock_method_names)!r}"
+        assert operations - mock_method_names == set(), (
+            f"{mock_owner.__name__} is missing SDK operations from {real_owner.__name__}: "
+            f"{sorted(operations - mock_method_names)!r}"
         )
-        assert mock_method_names - real_method_names == set(helper_only_methods), (
+
+        assert mock_method_names - operations == set(helper_only_methods), (
             f"{mock_owner.__name__} has undocumented helper methods beyond the Clerk SDK: "
-            f"{sorted(mock_method_names - real_method_names)!r}"
+            f"{sorted(mock_method_names - operations)!r}"
         )
 
-    @pytest.mark.parametrize(
-        ("real_owner", "mock_owner", "_helper_only_methods"),
-        SERVICE_CONTRACTS,
-    )
-    def test_all_public_sdk_signatures_match(
+    @pytest.mark.parametrize(("real_owner", "mock_owner", "_helper_only_methods"), SERVICE_CONTRACTS)
+    def test_mock_methods_take_the_sdk_domain_parameters(
         self,
         real_owner: type[object],
         mock_owner: type[object],
         _helper_only_methods: frozenset[str],
     ) -> None:
-        """Test that every public Clerk SDK method matches the mock signature exactly."""
+        """Test that each mock method takes its SDK operation's parameters, apart from request options."""
 
-        real_methods = discover_public_methods(real_owner)
         mock_methods = discover_public_methods(mock_owner)
 
-        for method_name in sorted(real_methods):
-            assert_signature_matches(real_methods[method_name], mock_methods[method_name])
+        for name, operation in sorted(discover_sdk_operations(real_owner).items()):
+            assert domain_parameter_names(mock_methods[name]) == domain_parameter_names(
+                operation
+            ), f"{mock_owner.__name__}.{name} parameters differ from {real_owner.__name__}.{name}"
 
 
-class TestTypeContracts:
-    """Assert that mock signatures use real Clerk request and object types."""
-
-    @pytest.mark.parametrize(
-        ("real_owner", "mock_owner", "_helper_only_methods"),
-        SERVICE_CONTRACTS,
-    )
-    def test_method_annotations_only_reference_real_clerk_types(
-        self,
-        real_owner: type[object],
-        mock_owner: type[object],
-        _helper_only_methods: frozenset[str],
-    ) -> None:
-        """Test that method annotations reuse real Clerk request/model types directly."""
-
-        real_methods = discover_public_methods(real_owner)
-        mock_methods = discover_public_methods(mock_owner)
-
-        for method_name in sorted(real_methods):
-            real_types = iter_referenced_model_types(real_methods[method_name])
-            mock_types = iter_referenced_model_types(mock_methods[method_name])
-
-            assert real_types == mock_types, (
-                f"Referenced Clerk types mismatch for {mock_owner.__name__}.{method_name}\n"
-                f"real={sorted(type_.__name__ for type_ in real_types)!r}\n"
-                f"mock={sorted(type_.__name__ for type_ in mock_types)!r}"
-            )
+class TestMockModelContracts:
+    """Assert that exported mock models cover the real Clerk models."""
 
     @pytest.mark.parametrize(
         ("real_model", "mock_model", "allowed_extra_fields"),
@@ -131,11 +103,14 @@ class TestRouteContracts:
 
     @pytest.mark.parametrize(("service", "mock_owner"), EXPECTED_CLIENT_PROPERTIES.items())
     def test_every_mocked_operation_has_a_route(self, service: str, mock_owner: type[object]) -> None:
-        """Test that each SDK operation the mock implements has a route dispatching to it."""
+        """Test that each SDK operation, and its `_async` method, is served by one route."""
 
         real_owner = next(real for real, mock, _ in SERVICE_CONTRACTS if mock is mock_owner)
-        operations = {
-            name for name in discover_public_methods(real_owner) if not name.endswith(ASYNC_METHOD_SUFFIX)
+        operations = set(discover_sdk_operations(real_owner))
+        async_operations = {
+            name.removesuffix(SDK_ASYNC_METHOD_SUFFIX)
+            for name in discover_public_methods(real_owner)
+            if name.endswith(SDK_ASYNC_METHOD_SUFFIX)
         }
 
         routed = {route.operation for route in CLERK_ROUTES if route.service == service}
@@ -144,3 +119,4 @@ class TestRouteContracts:
             f"{real_owner.__name__} operations without a route: {sorted(operations - routed)!r}; "
             f"routes without an operation: {sorted(routed - operations)!r}"
         )
+        assert async_operations == routed
