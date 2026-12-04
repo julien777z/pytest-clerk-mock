@@ -221,14 +221,12 @@ class TestUserAdd:
         assert user.legal_accepted_at == 1350717320902
 
     def test_add_existing_id_raises(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
-        """Adding a user under an ID already taken raises Clerk's identifier-exists error."""
+        """Adding a user under an ID already taken refuses the seeding call."""
 
         mock_clerk.users.add("user_chosen")
 
-        with pytest.raises(ClerkErrors) as exc_info:
+        with pytest.raises(ValueError, match="user_chosen"):
             mock_clerk.users.add("user_chosen")
-
-        assert exc_info.value.data.errors[0].code == ClerkErrorCode.IDENTIFIER_EXISTS
 
 
 class TestUserOrganizationMemberships:

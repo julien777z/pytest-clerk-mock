@@ -167,13 +167,6 @@ class MockOrganizationMembershipsClient:
 
         return value if isinstance(value, str) else None
 
-        value = membership.public_user_data.get(key)
-
-        if isinstance(value, str):
-            return value
-
-        return None
-
     def _filter_by_exact_public_user_data(
         self,
         memberships: list[MockOrganizationMembership],

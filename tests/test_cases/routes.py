@@ -99,7 +99,7 @@ def route_arguments(seed: ClerkSeed, route: ClerkRoute) -> dict[str, object]:
         },
         ("actor_tokens", "revoke"): {"actor_token_id": seed.actor_token_id},
         ("sessions", "list"): user,
-        ("sessions", "create"): {"request": user},
+        ("sessions", "create"): {"request": models.CreateSessionRequestBody(user_id=seed.user_id)},
         ("sessions", "get"): session,
         ("sessions", "refresh"): {
             **session,
@@ -111,7 +111,7 @@ def route_arguments(seed: ClerkSeed, route: ClerkRoute) -> dict[str, object]:
         ("sessions", "create_token"): session,
         ("sessions", "create_token_from_template"): {**session, "template_name": "template"},
         ("jwks", "get_jwks"): {},
-        ("sign_in_tokens", "create"): {"request": user},
+        ("sign_in_tokens", "create"): {"request": models.CreateSignInTokenRequestBody(user_id=seed.user_id)},
         ("sign_in_tokens", "revoke"): {"sign_in_token_id": seed.sign_in_token_id},
         ("invitations", "create"): {
             "request": models.CreateInvitationRequestBody(email_address="invited@example.test")

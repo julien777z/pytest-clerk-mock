@@ -94,7 +94,7 @@ mock_clerk.organization_memberships.create(
 Two helpers store a record under an ID the test chooses, for code that already knows its Clerk IDs:
 
 - `mock_clerk.users.add(user_id, **fields)` takes the keyword parameters of `users.create` and returns
-  the `models.User`; an ID already taken raises Clerk's `form_identifier_exists` error.
+  the `models.User`; an ID already taken raises `ValueError`.
 - `mock_clerk.organizations.add(org_id, name="", slug="")` registers an organization.
 
 Users created or added with email addresses hold them verified, the first one primary, as Clerk does

@@ -30,7 +30,7 @@ from pytest_clerk_mock.utils import (
 
 EMAIL_EXISTS_MESSAGE: Final[str] = "That email address is taken. Please try another."
 EMAIL_EXISTS_RESPONSE_TEXT: Final[str] = "That email address is taken."
-USER_ID_EXISTS_MESSAGE: Final[str] = "That user ID is taken."
+USER_ID_EXISTS_MESSAGE: Final[str] = "The mock already holds a user with ID {user_id}."
 DEFAULT_CURRENCY: Final[str] = "usd"
 DEFAULT_GET_USER_LIST_REQUEST: Final[models.GetUserListRequest] = models.GetUserListRequest()
 DEFAULT_GET_USERS_COUNT_REQUEST: Final[models.GetUsersCountRequest] = models.GetUsersCountRequest()
@@ -249,12 +249,7 @@ class MockUsersClient:
         phone_numbers = list(phone_number or [])
 
         if user_id in self._users:
-            raise create_clerk_error(
-                status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
-                response_text=USER_ID_EXISTS_MESSAGE,
-                code=ClerkErrorCode.IDENTIFIER_EXISTS,
-                message=USER_ID_EXISTS_MESSAGE,
-            )
+            raise ValueError(USER_ID_EXISTS_MESSAGE.format(user_id=user_id))
 
         if any(email.lower() in self._emails for email in email_addresses):
             raise create_email_exists_error()
