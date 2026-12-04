@@ -56,7 +56,7 @@ class MockClerkClient:
         self._organization_memberships = self._users.organization_memberships
         self._email_addresses = MockEmailAddressesClient(self._users)
         self._actor_tokens = MockActorTokensClient(self._users)
-        self._sessions = MockSessionsClient(self._users)
+        self._sessions = MockSessionsClient(self._users, self._organization_memberships)
         self._jwks = MockJwksClient()
         self._sign_in_tokens = MockSignInTokensClient(self._users)
         self._invitations = MockInvitationsClient()

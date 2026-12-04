@@ -8,3 +8,4 @@ class ClerkErrorCode(StrEnum):
     INVALID_FORMAT = "form_param_format_invalid"
     MOCK_ERROR = "mock_error"
     RESOURCE_NOT_FOUND = "resource_not_found"
+    SIGNED_OUT = "signed_out"

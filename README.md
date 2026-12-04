@@ -157,8 +157,12 @@ options = AuthenticateRequestOptions(
 - `mock_clerk.auth` is an `httpx.Auth` that sends `Authorization: Bearer <token>` for the active
   identity, and no header while nobody is signed in.
 - `GET /v1/jwks` serves the public key, so verification without `jwt_key` works through
-  `mock_clerk.route(httpx_mock)`. Sessions' `create_token` signs with the same key and honors
-  `expires_in_seconds`; sign-in tokens carry a signed ticket and its URL.
+  `mock_clerk.route(httpx_mock)`. Sessions' `create_token` signs with the same key, honors
+  `expires_in_seconds` and names the session's active organization with the member's role. A session
+  that is no longer active, after `revoke` or `mock_clerk.sessions.set_status(session_id, status)`,
+  gets Clerk's 401 `signed_out` error instead.
+- Sign-in tokens carry a ticket and its URL, signed with a key of their own, so the session token
+  key never verifies a ticket.
 
 The active identity starts as the fixture's defaults and changes with:
 

@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from http import HTTPStatus
 from typing import Any, Final, List, Mapping
 
 from clerk_backend_api import models, utils
 from clerk_backend_api.types import UNSET, OptionalNullable
 
 from pytest_clerk_mock.models.auth import DEFAULT_ORG_ROLE
+from pytest_clerk_mock.models.errors import ClerkErrorCode
+from pytest_clerk_mock.services.organization_memberships import MockOrganizationMembershipsClient
 from pytest_clerk_mock.services.users import MockUsersClient
 from pytest_clerk_mock.tokens import (
     SESSION_TOKEN_LIFETIME,
@@ -16,6 +19,7 @@ from pytest_clerk_mock.tokens import (
 )
 from pytest_clerk_mock.utils import (
     clerk_milliseconds,
+    create_clerk_error,
     create_clerk_not_found_error,
     generate_clerk_id,
     get_request_value,
@@ -23,13 +27,17 @@ from pytest_clerk_mock.utils import (
 )
 
 SESSION_LIFETIME: Final[timedelta] = timedelta(days=7)
+SIGNED_OUT_MESSAGE: Final[str] = "You are signed out."
 
 
 class MockSessionsClient:
     """Mock implementation of Clerk's Sessions API."""
 
-    def __init__(self, users: MockUsersClient) -> None:
+    def __init__(
+        self, users: MockUsersClient, organization_memberships: MockOrganizationMembershipsClient
+    ) -> None:
         self._users = users
+        self._organization_memberships = organization_memberships
         self._sessions: dict[str, models.Session] = {}
 
     def reset(self) -> None:
@@ -45,17 +53,46 @@ class MockSessionsClient:
 
         return self._sessions[session_id]
 
+    def set_status(self, session_id: str, status: models.Status) -> models.Session:
+        """Move a stored session to another status."""
+
+        updated = self.get_or_error(session_id).model_copy(
+            update={"status": status, "updated_at": clerk_milliseconds(datetime.now())}
+        )
+
+        self._sessions[session_id] = updated
+
+        return updated
+
     def issue_token(self, session_id: str, expires_in_seconds: OptionalNullable[int] = UNSET) -> str:
         """Issue a signed session token for a stored session."""
 
         session = self.get_or_error(session_id)
+
+        if session.status is not models.Status.ACTIVE or session.expire_at <= clerk_milliseconds(
+            datetime.now()
+        ):
+            raise create_clerk_error(
+                status_code=HTTPStatus.UNAUTHORIZED,
+                code=ClerkErrorCode.SIGNED_OUT,
+                message=SIGNED_OUT_MESSAGE,
+                response_text=SIGNED_OUT_MESSAGE,
+            )
+
+        organization_id = session.last_active_organization_id
+        membership = (
+            None
+            if organization_id is None
+            else self._organization_memberships.get(organization_id=organization_id, user_id=session.user_id)
+        )
+
         lifetime = resolve_optional_nullable(expires_in_seconds)
         claims = build_session_token_claims(
             user_id=session.user_id,
             session_id=session.id,
-            org_id=None,
-            org_role=DEFAULT_ORG_ROLE,
-            org_slug=None,
+            org_id=organization_id,
+            org_role=DEFAULT_ORG_ROLE if membership is None else membership.role,
+            org_slug=None if membership is None else membership.organization.slug,
             actor=None,
             expires_in=SESSION_TOKEN_LIFETIME if lifetime is None else timedelta(seconds=lifetime),
         )
@@ -160,13 +197,7 @@ class MockSessionsClient:
 
         _ = retries, server_url, timeout_ms, http_headers
 
-        revoked = self.get_or_error(session_id).model_copy(
-            update={"status": models.Status.REVOKED, "updated_at": clerk_milliseconds(datetime.now())}
-        )
-
-        self._sessions[session_id] = revoked
-
-        return revoked
+        return self.set_status(session_id, models.Status.REVOKED)
 
     def create_token(
         self,

@@ -1,9 +1,19 @@
+from http import HTTPStatus
+
 import jwt
 import pytest
 from clerk_backend_api import Clerk
-from clerk_backend_api.models import ClerkErrors, CreateSessionRequestBody, QueryParamStatus, Status
+from clerk_backend_api.models import (
+    ClerkErrors,
+    CreateOrganizationRequestBody,
+    CreateSessionRequestBody,
+    QueryParamStatus,
+    Status,
+)
 
 from pytest_clerk_mock.client import MockClerkClient
+from pytest_clerk_mock.models.errors import ClerkErrorCode
+from pytest_clerk_mock.tokens import SESSION_TOKEN_ALGORITHM
 
 
 class TestSessions:
@@ -20,17 +30,23 @@ class TestSessions:
 
         assert session.status is Status.ACTIVE
         assert session.user_id == user.id
-        assert jwt.decode(token.jwt, mock_clerk.jwt_public_key, algorithms=["RS256"])["sid"] == session.id
-        assert jwt.decode(templated.jwt, mock_clerk.jwt_public_key, algorithms=["RS256"])["sub"] == user.id
+        assert (
+            jwt.decode(token.jwt, mock_clerk.jwt_public_key, algorithms=[SESSION_TOKEN_ALGORITHM])["sid"]
+            == session.id
+        )
+        assert (
+            jwt.decode(templated.jwt, mock_clerk.jwt_public_key, algorithms=[SESSION_TOKEN_ALGORITHM])["sub"]
+            == user.id
+        )
 
     def test_token_lifetime_follows_the_request(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """Test that a token asked to expire in a given time carries that expiry."""
 
         user = clerk.users.create(email_address=["session@example.test"])
-        session = clerk.sessions.create(request={"user_id": user.id})
+        session = clerk.sessions.create(request=CreateSessionRequestBody(user_id=user.id))
 
         token = clerk.sessions.create_token(session_id=session.id, expires_in_seconds=600)
-        claims = jwt.decode(token.jwt, mock_clerk.jwt_public_key, algorithms=["RS256"])
+        claims = jwt.decode(token.jwt, mock_clerk.jwt_public_key, algorithms=[SESSION_TOKEN_ALGORITHM])
 
         assert claims["exp"] - claims["iat"] == 600
 
@@ -39,9 +55,9 @@ class TestSessions:
 
         first = clerk.users.create(email_address=["first@example.test"])
         second = clerk.users.create(email_address=["second@example.test"])
-        kept = clerk.sessions.create(request={"user_id": first.id})
-        ended = clerk.sessions.create(request={"user_id": first.id})
-        clerk.sessions.create(request={"user_id": second.id})
+        kept = clerk.sessions.create(request=CreateSessionRequestBody(user_id=first.id))
+        ended = clerk.sessions.create(request=CreateSessionRequestBody(user_id=first.id))
+        clerk.sessions.create(request=CreateSessionRequestBody(user_id=second.id))
 
         clerk.sessions.revoke(session_id=ended.id)
         active = clerk.sessions.list(user_id=first.id, status=QueryParamStatus.ACTIVE)
@@ -54,11 +70,65 @@ class TestSessions:
         """Test that a revoked session reads back as revoked."""
 
         user = clerk.users.create(email_address=["session@example.test"])
-        session = clerk.sessions.create(request={"user_id": user.id})
+        session = clerk.sessions.create(request=CreateSessionRequestBody(user_id=user.id))
 
         await clerk.sessions.revoke_async(session_id=session.id)
 
         assert clerk.sessions.get(session_id=session.id).status is Status.REVOKED
+
+    def test_token_carries_the_active_organization(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """Test that a session in an organization issues tokens naming it, its slug and the member's role."""
+
+        user = clerk.users.create(email_address=["session@example.test"])
+        organization = clerk.organizations.create(
+            request=CreateOrganizationRequestBody(name="Acme", slug="acme", created_by=user.id)
+        )
+
+        clerk.organization_memberships.create(
+            organization_id=organization.id, user_id=user.id, role="org:member"
+        )
+
+        session = clerk.sessions.create(
+            request=CreateSessionRequestBody(user_id=user.id, active_organization_id=organization.id)
+        )
+        token = clerk.sessions.create_token(session_id=session.id)
+        claims = jwt.decode(token.jwt, mock_clerk.jwt_public_key, algorithms=[SESSION_TOKEN_ALGORITHM])
+
+        assert claims["o"] == {"id": organization.id, "rol": "member", "slg": "acme"}
+
+    @pytest.mark.parametrize("status", (Status.REVOKED, Status.ENDED, Status.EXPIRED))
+    @pytest.mark.parametrize("templated", (False, True), ids=("token", "template"))
+    def test_inactive_session_issues_no_token(
+        self, mock_clerk: MockClerkClient, clerk: Clerk, status: Status, templated: bool
+    ) -> None:
+        """Test that a session no longer active is refused a token with Clerk's signed-out error."""
+
+        user = clerk.users.create(email_address=["session@example.test"])
+        session = clerk.sessions.create(request=CreateSessionRequestBody(user_id=user.id))
+
+        mock_clerk.sessions.set_status(session.id, status)
+
+        with pytest.raises(ClerkErrors) as error:
+            if templated:
+                clerk.sessions.create_token_from_template(session_id=session.id, template_name="example")
+            else:
+                clerk.sessions.create_token(session_id=session.id)
+
+        assert error.value.raw_response.status_code == HTTPStatus.UNAUTHORIZED
+        assert error.value.data.errors[0].code == ClerkErrorCode.SIGNED_OUT
+
+    def test_revoked_session_issues_no_token(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """Test that revoking a session through the SDK stops it issuing tokens."""
+
+        user = clerk.users.create(email_address=["session@example.test"])
+        session = clerk.sessions.create(request=CreateSessionRequestBody(user_id=user.id))
+
+        clerk.sessions.revoke(session_id=session.id)
+
+        with pytest.raises(ClerkErrors) as error:
+            clerk.sessions.create_token(session_id=session.id)
+
+        assert error.value.data.errors[0].code == ClerkErrorCode.SIGNED_OUT
 
     def test_unknown_session_is_not_found(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """Test that a token for an unknown session raises Clerk's not-found error."""
@@ -70,7 +140,7 @@ class TestSessions:
         """Test that refreshing a session returns a fresh token."""
 
         user = clerk.users.create(email_address=["session@example.test"])
-        session = clerk.sessions.create(request={"user_id": user.id})
+        session = clerk.sessions.create(request=CreateSessionRequestBody(user_id=user.id))
 
         refreshed = clerk.sessions.refresh(
             session_id=session.id,
@@ -79,4 +149,7 @@ class TestSessions:
             request_origin="https://app.example.test",
         )
 
-        assert jwt.decode(refreshed.jwt, mock_clerk.jwt_public_key, algorithms=["RS256"])["sid"] == session.id
+        assert (
+            jwt.decode(refreshed.jwt, mock_clerk.jwt_public_key, algorithms=[SESSION_TOKEN_ALGORITHM])["sid"]
+            == session.id
+        )
