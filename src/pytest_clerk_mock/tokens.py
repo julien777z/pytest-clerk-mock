@@ -72,7 +72,7 @@ def build_session_token_claims(
     user_id: str,
     session_id: str,
     org_id: str | None,
-    org_role: str,
+    org_role: str | None,
     org_slug: str | None,
     actor: str | None,
     expires_in: timedelta,
@@ -82,7 +82,7 @@ def build_session_token_claims(
     issued_at = datetime.now(UTC)
     organization = (
         None
-        if org_id is None
+        if org_id is None or org_role is None
         else SessionTokenOrganization(
             id=org_id, rol=org_role.removeprefix(ORGANIZATION_ROLE_PREFIX), slg=org_slug
         )

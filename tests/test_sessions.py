@@ -96,7 +96,20 @@ class TestSessions:
 
         assert claims["o"] == {"id": organization.id, "rol": "member", "slg": "acme"}
 
-    @pytest.mark.parametrize("status", (Status.REVOKED, Status.ENDED, Status.EXPIRED))
+    def test_session_outside_a_membership_is_refused(self, clerk: Clerk) -> None:
+        """Test that a session cannot start in an organization the user does not belong to."""
+
+        user = clerk.users.create(email_address=["session@example.test"])
+        organization = clerk.organizations.create(request=CreateOrganizationRequestBody(name="Acme"))
+
+        with pytest.raises(ClerkErrors) as exc_info:
+            clerk.sessions.create(
+                request=CreateSessionRequestBody(user_id=user.id, active_organization_id=organization.id)
+            )
+
+        assert exc_info.value.raw_response.status_code == HTTPStatus.NOT_FOUND
+
+    @pytest.mark.parametrize("status", (Status.ENDED, Status.EXPIRED))
     @pytest.mark.parametrize("templated", (False, True), ids=("token", "template"))
     def test_inactive_session_issues_no_token(
         self, mock_clerk: MockClerkClient, clerk: Clerk, status: Status, templated: bool

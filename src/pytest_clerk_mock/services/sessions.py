@@ -7,7 +7,6 @@ from typing import Any, Final, List, Mapping
 from clerk_backend_api import models, utils
 from clerk_backend_api.types import UNSET, OptionalNullable
 
-from pytest_clerk_mock.models.auth import DEFAULT_ORG_ROLE
 from pytest_clerk_mock.models.errors import ClerkErrorCode
 from pytest_clerk_mock.services.organization_memberships import MockOrganizationMembershipsClient
 from pytest_clerk_mock.services.users import MockUsersClient
@@ -80,19 +79,23 @@ class MockSessionsClient:
             )
 
         organization_id = session.last_active_organization_id
-        membership = (
-            None
-            if organization_id is None
-            else self._organization_memberships.get(organization_id=organization_id, user_id=session.user_id)
-        )
+        org_role = None
+        org_slug = None
+
+        if organization_id is not None:
+            membership = self._organization_memberships.get(
+                organization_id=organization_id, user_id=session.user_id
+            )
+            org_role = membership.role
+            org_slug = membership.organization.slug
 
         lifetime = resolve_optional_nullable(expires_in_seconds)
         claims = build_session_token_claims(
             user_id=session.user_id,
             session_id=session.id,
             org_id=organization_id,
-            org_role=DEFAULT_ORG_ROLE if membership is None else membership.role,
-            org_slug=None if membership is None else membership.organization.slug,
+            org_role=org_role,
+            org_slug=org_slug,
             actor=None,
             expires_in=SESSION_TOKEN_LIFETIME if lifetime is None else timedelta(seconds=lifetime),
         )
@@ -113,8 +116,12 @@ class MockSessionsClient:
         _ = retries, server_url, timeout_ms, http_headers
 
         user_id = get_request_value(request, "user_id")
+        organization_id = get_request_value(request, "active_organization_id")
 
         self._users.get_user_or_error(user_id)
+
+        if organization_id is not None:
+            self._organization_memberships.get_stored_or_error(organization_id, user_id)
 
         started_at = datetime.now()
         session = models.Session.model_validate(
@@ -124,7 +131,7 @@ class MockSessionsClient:
                 "user_id": user_id,
                 "client_id": generate_clerk_id("client"),
                 "status": "active",
-                "last_active_organization_id": get_request_value(request, "active_organization_id"),
+                "last_active_organization_id": organization_id,
                 "last_active_at": clerk_milliseconds(started_at),
                 "expire_at": clerk_milliseconds(started_at + SESSION_LIFETIME),
                 "abandon_at": clerk_milliseconds(started_at + SESSION_LIFETIME),
