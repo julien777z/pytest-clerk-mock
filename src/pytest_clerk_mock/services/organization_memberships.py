@@ -26,22 +26,21 @@ class MockOrganizationMembershipsClient:
     def __init__(self, organizations: MockOrganizationsClient, users: MockUsersClient) -> None:
         self._organizations = organizations
         self._users = users
-        self._memberships: dict[str, MockOrganizationMembership] = {}
 
     def reset(self) -> None:
         """Clear all stored memberships."""
 
-        self._memberships.clear()
+        self._organizations.memberships.clear()
 
     def get_stored_or_error(self, organization_id: str, user_id: str) -> MockOrganizationMembership:
         """Return a stored membership, or raise the Clerk not-found error."""
 
         key = MEMBERSHIP_KEY_TEMPLATE.format(organization_id=organization_id, user_id=user_id)
 
-        if key not in self._memberships:
+        if key not in self._organizations.memberships:
             raise create_clerk_not_found_error(resource="Organization membership", identifier=key)
 
-        return self._memberships[key]
+        return self._organizations.memberships[key]
 
     def present(self, membership: MockOrganizationMembership) -> MockOrganizationMembership:
         """Return a stored membership with its organization and member as they stand now."""
@@ -53,21 +52,15 @@ class MockOrganizationMembershipsClient:
             }
         )
 
-    def held(self) -> list[MockOrganizationMembership]:
-        """Return every membership in an organization the mock still holds."""
-
-        return [
-            self.present(membership)
-            for membership in self._memberships.values()
-            if self._organizations.find(membership.organization_id) is not None
-        ]
-
     def remove_user(self, user_id: str) -> None:
         """Remove every membership a user holds."""
 
-        self._memberships = {
-            key: membership for key, membership in self._memberships.items() if membership.user_id != user_id
-        }
+        for key in [
+            key
+            for key, membership in self._organizations.memberships.items()
+            if membership.user_id == user_id
+        ]:
+            del self._organizations.memberships[key]
 
     def page(
         self, memberships: list[MockOrganizationMembership], limit: int | None, offset: int | None
@@ -107,7 +100,7 @@ class MockOrganizationMembershipsClient:
             updated_at=created_at,
         )
 
-        self._memberships[
+        self._organizations.memberships[
             MEMBERSHIP_KEY_TEMPLATE.format(organization_id=organization_id, user_id=user_id)
         ] = membership
 
@@ -326,7 +319,9 @@ class MockOrganizationMembershipsClient:
         role = list(role) if role is not None else None
 
         memberships = [
-            membership for membership in self.held() if membership.organization_id == organization_id
+            self.present(membership)
+            for membership in self._organizations.memberships.values()
+            if membership.organization_id == organization_id
         ]
         memberships = self._filter_by_user_ids(memberships, user_ids=user_id)
 
@@ -409,7 +404,7 @@ class MockOrganizationMembershipsClient:
             update={"role": role, "updated_at": clerk_milliseconds(datetime.now())}
         )
 
-        self._memberships[
+        self._organizations.memberships[
             MEMBERSHIP_KEY_TEMPLATE.format(organization_id=organization_id, user_id=user_id)
         ] = updated
 
@@ -436,7 +431,7 @@ class MockOrganizationMembershipsClient:
             }
         )
 
-        self._memberships[
+        self._organizations.memberships[
             MEMBERSHIP_KEY_TEMPLATE.format(organization_id=organization_id, user_id=user_id)
         ] = updated
 
@@ -452,7 +447,7 @@ class MockOrganizationMembershipsClient:
 
         deleted = self.present(self.get_stored_or_error(organization_id, user_id))
 
-        self._memberships.pop(
+        self._organizations.memberships.pop(
             MEMBERSHIP_KEY_TEMPLATE.format(organization_id=organization_id, user_id=user_id)
         )
 

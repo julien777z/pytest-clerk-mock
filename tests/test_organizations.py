@@ -184,6 +184,29 @@ class TestOrganizationGet:
         assert org.name == "Async Org"
 
 
+class TestOrganizationDelete:
+    """Tests for deleting organizations."""
+
+    def test_recreated_organization_has_no_memberships(
+        self, mock_clerk: MockClerkClient, clerk: Clerk
+    ) -> None:
+        """Test that an organization recreated under a deleted one's ID brings back none of its members."""
+
+        user = clerk.users.create(email_address=["member@example.test"])
+
+        mock_clerk.organizations.add("org_recreated", name="Acme")
+        clerk.organization_memberships.create(
+            organization_id="org_recreated", user_id=user.id, role="org:member"
+        )
+        clerk.organizations.delete(organization_id="org_recreated")
+        mock_clerk.organizations.add("org_recreated", name="Acme")
+
+        memberships = clerk.organization_memberships.list(organization_id="org_recreated")
+
+        assert memberships.total_count == 0
+        assert clerk.users.get_organization_memberships(user_id=user.id).total_count == 0
+
+
 class TestOrganizationReset:
     """Tests for resetting organizations."""
 

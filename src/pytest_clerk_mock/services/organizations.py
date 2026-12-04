@@ -6,7 +6,11 @@ from clerk_backend_api import models
 from clerk_backend_api.types import UNSET, OptionalNullable
 
 from pytest_clerk_mock.interfaces.organization_requests import MetadataDict
-from pytest_clerk_mock.models.organization import MockOrganization, MockOrganizationsResponse
+from pytest_clerk_mock.models.organization import (
+    MockOrganization,
+    MockOrganizationMembership,
+    MockOrganizationsResponse,
+)
 from pytest_clerk_mock.utils import (
     build_commerce_credit_balance_response,
     build_commerce_credit_ledger_response,
@@ -67,11 +71,13 @@ class MockOrganizationsClient:
 
     def __init__(self) -> None:
         self._organizations: dict[str, MockOrganization] = {}
+        self.memberships: dict[str, MockOrganizationMembership] = {}
 
     def reset(self) -> None:
-        """Clear all stored organizations."""
+        """Clear all stored organizations and their memberships."""
 
         self._organizations.clear()
+        self.memberships.clear()
 
     def get_or_error(self, organization_id: str) -> MockOrganization:
         """Return a stored organization or raise the Clerk not-found error."""
@@ -281,7 +287,15 @@ class MockOrganizationsClient:
         organization = self.get(
             organization_id=organization_id,
         )
+
         self._organizations.pop(organization_id)
+
+        for key in [
+            key
+            for key, membership in self.memberships.items()
+            if membership.organization_id == organization_id
+        ]:
+            del self.memberships[key]
 
         return models.DeletedObject(
             object="organization",

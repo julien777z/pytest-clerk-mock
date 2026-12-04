@@ -54,7 +54,6 @@ SERVICE_CONTRACTS: Final[tuple[tuple[type[object], type[object], frozenset[str]]
             {
                 "get",
                 "get_stored_or_error",
-                "held",
                 "page",
                 "present",
                 "public_user_data_value",
@@ -65,7 +64,11 @@ SERVICE_CONTRACTS: Final[tuple[tuple[type[object], type[object], frozenset[str]]
     ),
     (EmailAddresses, MockEmailAddressesClient, frozenset({"attach", "get_address_or_error"})),
     (ActorTokens, MockActorTokensClient, frozenset({"reset"})),
-    (Sessions, MockSessionsClient, frozenset({"get_or_error", "issue_token", "reset", "set_status"})),
+    (
+        Sessions,
+        MockSessionsClient,
+        frozenset({"get_or_error", "issue_token", "remove_user", "reset", "set_status"}),
+    ),
     (JwksSDK, MockJwksClient, frozenset()),
     (SignInTokens, MockSignInTokensClient, frozenset({"reset"})),
     (Invitations, MockInvitationsClient, frozenset({"invite", "reset"})),

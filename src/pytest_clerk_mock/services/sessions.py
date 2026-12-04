@@ -2,14 +2,13 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from http import HTTPStatus
-from typing import Final, List, Mapping
+from typing import TYPE_CHECKING, Final, List, Mapping
 
 from clerk_backend_api import models
 from clerk_backend_api.types import UNSET, OptionalNullable
 
 from pytest_clerk_mock.models.errors import ClerkErrorCode
 from pytest_clerk_mock.services.organization_memberships import MockOrganizationMembershipsClient
-from pytest_clerk_mock.services.users import MockUsersClient
 from pytest_clerk_mock.tokens import (
     SESSION_TOKEN_LIFETIME,
     build_session_token_claims,
@@ -24,6 +23,9 @@ from pytest_clerk_mock.utils import (
     get_request_value,
     resolve_optional_nullable,
 )
+
+if TYPE_CHECKING:
+    from pytest_clerk_mock.services.users import MockUsersClient
 
 SESSION_LIFETIME: Final[timedelta] = timedelta(days=7)
 SIGNED_OUT_MESSAGE: Final[str] = "You are signed out."
@@ -62,6 +64,12 @@ class MockSessionsClient:
         self._sessions[session_id] = updated
 
         return updated
+
+    def remove_user(self, user_id: str) -> None:
+        """Mark every session a user holds as removed."""
+
+        for session in [session for session in self._sessions.values() if session.user_id == user_id]:
+            self.set_status(session.id, models.Status.REMOVED)
 
     def issue_token(self, session_id: str, expires_in_seconds: OptionalNullable[int] = UNSET) -> str:
         """Issue a signed session token for a stored session."""

@@ -16,6 +16,7 @@ from pytest_clerk_mock.models.user import (
 )
 from pytest_clerk_mock.services.organization_memberships import MockOrganizationMembershipsClient
 from pytest_clerk_mock.services.organizations import MockOrganizationsClient
+from pytest_clerk_mock.services.sessions import MockSessionsClient
 from pytest_clerk_mock.utils import (
     build_commerce_credit_balance_response,
     build_commerce_credit_ledger_response,
@@ -100,7 +101,9 @@ class MockUsersClient:
     def __init__(self, organizations: MockOrganizationsClient) -> None:
         self._users: dict[str, MockUser] = {}
         self._emails: dict[str, str] = {}
+        self._organizations = organizations
         self.organization_memberships = MockOrganizationMembershipsClient(organizations, self)
+        self.sessions = MockSessionsClient(self, self.organization_memberships)
 
     def reset(self) -> None:
         """Clear all stored users and email mappings."""
@@ -445,7 +448,7 @@ class MockUsersClient:
             organization_id_set = set(organization_id)
             member_ids = {
                 membership.user_id
-                for membership in self.organization_memberships.held()
+                for membership in self._organizations.memberships.values()
                 if membership.organization_id in organization_id_set
             }
 
@@ -621,6 +624,7 @@ class MockUsersClient:
             self._emails.pop(email.email_address.lower(), None)
 
         self.organization_memberships.remove_user(user_id)
+        self.sessions.remove_user(user_id)
 
         return models.DeletedObject(object="user", deleted=True, id=user.id)
 
@@ -672,7 +676,9 @@ class MockUsersClient:
         """List the organization memberships of a user."""
 
         memberships = [
-            membership for membership in self.organization_memberships.held() if membership.user_id == user_id
+            self.organization_memberships.present(membership)
+            for membership in self._organizations.memberships.values()
+            if membership.user_id == user_id
         ]
 
         return self.organization_memberships.page(memberships, limit, offset)
@@ -820,7 +826,12 @@ class MockUsersClient:
 
         _ = order_by
 
-        return self.organization_memberships.page(self.organization_memberships.held(), limit, offset)
+        memberships = [
+            self.organization_memberships.present(membership)
+            for membership in self._organizations.memberships.values()
+        ]
+
+        return self.organization_memberships.page(memberships, limit, offset)
 
     def get_o_auth_access_token(
         self,

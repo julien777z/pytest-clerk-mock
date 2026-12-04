@@ -145,6 +145,20 @@ class TestSessions:
 
         assert error.value.data.errors[0].code == ClerkErrorCode.SIGNED_OUT
 
+    def test_deleted_users_session_issues_no_token(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """Test that deleting a user removes its sessions, which then issue no tokens."""
+
+        user = clerk.users.create(email_address=["session@example.test"])
+        session = clerk.sessions.create(request=CreateSessionRequestBody(user_id=user.id))
+
+        clerk.users.delete(user_id=user.id)
+
+        with pytest.raises(ClerkErrors) as error:
+            clerk.sessions.create_token(session_id=session.id)
+
+        assert clerk.sessions.get(session_id=session.id).status is Status.REMOVED
+        assert error.value.raw_response.status_code == HTTPStatus.UNAUTHORIZED
+
     def test_unknown_session_is_not_found(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """Test that a token for an unknown session raises Clerk's not-found error."""
 
