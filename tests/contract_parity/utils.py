@@ -39,12 +39,26 @@ SERVICE_CONTRACTS: Final[tuple[tuple[type[object], type[object], frozenset[str]]
                 "get_user_or_error",
                 "reset",
                 "set_email_addresses",
-                "set_organization_memberships",
             }
         ),
     ),
     (OrganizationsSDK, MockOrganizationsClient, frozenset({"add", "find", "get_or_error", "reset"})),
-    (OrganizationMembershipsSDK, MockOrganizationMembershipsClient, frozenset({"get", "reset"})),
+    (
+        OrganizationMembershipsSDK,
+        MockOrganizationMembershipsClient,
+        frozenset(
+            {
+                "get",
+                "get_stored_or_error",
+                "held",
+                "page",
+                "present",
+                "public_user_data_value",
+                "remove_user",
+                "reset",
+            }
+        ),
+    ),
     (EmailAddresses, MockEmailAddressesClient, frozenset({"attach", "get_address_or_error"})),
     (ActorTokens, MockActorTokensClient, frozenset({"reset"})),
     (Sessions, MockSessionsClient, frozenset({"get_or_error", "issue_token", "reset"})),
@@ -65,7 +79,6 @@ EXPECTED_CLIENT_PROPERTIES: Final[dict[str, type[object]]] = {
 }
 EXPECTED_CLIENT_METHODS: Final[frozenset[str]] = frozenset(
     {
-        "add_organization_membership",
         "as_clerk_user",
         "as_user",
         "clear_faults",

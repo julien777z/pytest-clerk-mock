@@ -12,6 +12,7 @@ from pytest_clerk_mock import SESSION_TOKEN_AUTHORIZED_PARTY, MockClerkClient, c
 from pytest_clerk_mock.models.transport import ClerkRoute
 
 SEED_EMAIL = "seed@example.test"
+OTHER_SEED_EMAIL = "other-seed@example.test"
 SEED_PASSWORD = "seed-password-1"
 FOREIGN_SIGNING_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
@@ -30,6 +31,7 @@ class ClerkSeed(BaseModel):
     """Identifiers of the records a seeded mock Clerk holds."""
 
     user_id: str
+    other_user_id: str
     organization_id: str
     session_id: str
     email_address_id: str
@@ -102,7 +104,7 @@ class ClerkSeed(BaseModel):
             ("organizations", "adjust_billing_credit_balance"): {**organization, **credit_adjustment},
             ("organization_memberships", "create"): {
                 **organization,
-                "user_id": "user_other",
+                "user_id": self.other_user_id,
                 "role": "org:member",
             },
             ("organization_memberships", "list"): organization,
@@ -158,6 +160,7 @@ def clerk_seed(mock_clerk: MockClerkClient) -> ClerkSeed:
     """Seed the mock with a user in an organization, a session and an actor token."""
 
     user = mock_clerk.users.create(email_address=[SEED_EMAIL], password=SEED_PASSWORD)
+    other_user = mock_clerk.users.create(email_address=[OTHER_SEED_EMAIL])
     organization = mock_clerk.organizations.create(request={"name": "Seed", "created_by": user.id})
 
     mock_clerk.organization_memberships.create(
@@ -171,6 +174,7 @@ def clerk_seed(mock_clerk: MockClerkClient) -> ClerkSeed:
 
     return ClerkSeed(
         user_id=user.id,
+        other_user_id=other_user.id,
         organization_id=organization.id,
         session_id=session.id,
         email_address_id=user.email_addresses[0].id,

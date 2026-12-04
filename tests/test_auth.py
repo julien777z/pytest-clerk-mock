@@ -172,54 +172,6 @@ class TestConfigureAuth:
         assert state.reason is AuthErrorReason.SESSION_TOKEN_MISSING
 
 
-class TestOrganizationMemberships:
-    """Tests for organization membership functionality."""
-
-    def test_add_organization_membership(self, mock_clerk: MockClerkClient) -> None:
-        """add_organization_membership creates a membership."""
-
-        membership = mock_clerk.add_organization_membership(
-            user_id="user_123",
-            org_id="org_456",
-            role="org:admin",
-            org_name="Test Org",
-        )
-
-        assert membership.id.startswith("orgmem_")
-        assert membership.role == "org:admin"
-        assert membership.organization is not None
-        assert membership.organization.id == "org_456"
-        assert membership.organization.name == "Test Org"
-
-    async def test_get_organization_memberships_async(self, mock_clerk: MockClerkClient) -> None:
-        """get_organization_memberships_async returns configured memberships."""
-
-        mock_clerk.add_organization_membership(
-            user_id="user_123",
-            org_id="org_456",
-            role="org:admin",
-        )
-        mock_clerk.add_organization_membership(
-            user_id="user_123",
-            org_id="org_789",
-            role="org:member",
-        )
-
-        memberships = await mock_clerk._get_organization_memberships_async("user_123")
-
-        assert len(memberships.data) == 2
-        assert memberships.data[0].organization.id == "org_456"
-        assert memberships.data[1].organization.id == "org_789"
-
-    async def test_get_organization_memberships_empty(self, mock_clerk: MockClerkClient) -> None:
-        """get_organization_memberships_async returns empty for unknown user."""
-
-        memberships = await mock_clerk._get_organization_memberships_async("user_unknown")
-
-        assert len(memberships.data) == 0
-        assert memberships.total_count == 0
-
-
 class TestCreateMockClerkFixture:
     """Tests for fixtures built by create_mock_clerk_fixture."""
 
@@ -345,12 +297,15 @@ class TestClientReset:
 
         assert len(users) == 0
 
-    def test_reset_clears_memberships(self, mock_clerk: MockClerkClient) -> None:
+    def test_reset_clears_memberships(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """reset() clears all organization memberships."""
 
-        mock_clerk.add_organization_membership("user_123", "org_456")
+        mock_clerk.organizations.add("org_456")
+        mock_clerk.users.add("user_123")
+        mock_clerk.organization_memberships.create(
+            organization_id="org_456", user_id="user_123", role="org:admin"
+        )
+
         mock_clerk.reset()
 
-        # Memberships are stored on client, not visible via users
-        # This ensures the internal state is cleared
-        assert mock_clerk._memberships == {}
+        assert clerk.users.get_instance_organization_memberships().total_count == 0

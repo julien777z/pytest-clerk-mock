@@ -1,6 +1,7 @@
 from datetime import datetime
 from typing import Self
 
+from clerk_backend_api import models
 from pydantic import BaseModel, ConfigDict, Field
 
 from pytest_clerk_mock.utils import clerk_milliseconds
@@ -121,6 +122,29 @@ class MockUser(BaseModel):
     bypass_client_trust: bool = False
     deprovisioned: bool | None = None
     scim: dict | None = None
+
+    def to_public_user_data(self) -> models.OrganizationMembershipPublicUserData:
+        """Return the public data Clerk shows for this user as an organization member."""
+
+        return models.OrganizationMembershipPublicUserData(
+            user_id=self.id,
+            first_name=self.first_name,
+            last_name=self.last_name,
+            profile_image_url=self.profile_image_url,
+            image_url=self.image_url,
+            has_image=self.has_image,
+            identifier=next(
+                (
+                    email.email_address
+                    for email in self.email_addresses
+                    if email.id == self.primary_email_address_id
+                ),
+                None,
+            ),
+            username=self.username,
+            banned=self.banned,
+            deprovisioned=self.deprovisioned,
+        )
 
 
 class MockListResponse(BaseModel):

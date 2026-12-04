@@ -1,8 +1,11 @@
+from http import HTTPStatus
+
 import pytest
 from clerk_backend_api import Clerk
 from clerk_backend_api.models import ClerkErrors
 
 from pytest_clerk_mock import MockClerkClient
+from pytest_clerk_mock.models.errors import ClerkErrorCode
 
 
 class TestOrganizationMembershipsCreate:
@@ -12,6 +15,7 @@ class TestOrganizationMembershipsCreate:
         """Create membership returns membership with provided values."""
 
         mock_clerk.organizations.add("org_123")
+        mock_clerk.users.add("user_456")
 
         membership = clerk.organization_memberships.create(
             organization_id="org_123",
@@ -24,10 +28,51 @@ class TestOrganizationMembershipsCreate:
         assert membership.public_user_data.user_id == "user_456"
         assert membership.role == "org:member"
 
+    @pytest.mark.parametrize(
+        ("organization_id", "user_id"),
+        (("org_missing", "user_456"), ("org_123", "user_missing")),
+        ids=("unknown_organization", "unknown_user"),
+    )
+    def test_create_for_unknown_record_is_not_found(
+        self, mock_clerk: MockClerkClient, clerk: Clerk, organization_id: str, user_id: str
+    ) -> None:
+        """A membership naming an organization or a user the mock does not hold is Clerk's 404."""
+
+        mock_clerk.organizations.add("org_123")
+        mock_clerk.users.add("user_456")
+
+        with pytest.raises(ClerkErrors) as error:
+            clerk.organization_memberships.create(
+                organization_id=organization_id, user_id=user_id, role="org:member"
+            )
+
+        assert error.value.raw_response.status_code == HTTPStatus.NOT_FOUND
+        assert error.value.data.errors[0].code == ClerkErrorCode.RESOURCE_NOT_FOUND
+
+    def test_membership_shows_the_organization_and_member_as_they_stand(
+        self, mock_clerk: MockClerkClient, clerk: Clerk
+    ) -> None:
+        """A membership read after a rename shows the new organization name and the member's details."""
+
+        mock_clerk.organizations.add("org_123", name="Before")
+        mock_clerk.users.add("user_456", email_address=["member@example.test"], first_name="Member")
+
+        clerk.organization_memberships.create(
+            organization_id="org_123", user_id="user_456", role="org:member"
+        )
+        clerk.organizations.update(organization_id="org_123", name="After")
+
+        membership = clerk.organization_memberships.list(organization_id="org_123").data[0]
+
+        assert membership.organization.name == "After"
+        assert membership.public_user_data.first_name == "Member"
+        assert membership.public_user_data.identifier == "member@example.test"
+
     def test_create_membership_with_metadata(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """Create membership with metadata stores metadata correctly."""
 
         mock_clerk.organizations.add("org_123")
+        mock_clerk.users.add("user_456")
 
         membership = clerk.organization_memberships.create(
             organization_id="org_123",
@@ -44,6 +89,7 @@ class TestOrganizationMembershipsCreate:
         """Create membership with custom role."""
 
         mock_clerk.organizations.add("org_123")
+        mock_clerk.users.add("user_456")
 
         membership = clerk.organization_memberships.create(
             organization_id="org_123",
@@ -57,6 +103,7 @@ class TestOrganizationMembershipsCreate:
         """Async create works like sync version."""
 
         mock_clerk.organizations.add("org_async")
+        mock_clerk.users.add("user_async")
 
         membership = await clerk.organization_memberships.create_async(
             organization_id="org_async",
@@ -76,6 +123,7 @@ class TestOrganizationMembershipsDelete:
         """Delete removes membership and returns it."""
 
         mock_clerk.organizations.add("org_123")
+        mock_clerk.users.add("user_456")
 
         clerk.organization_memberships.create(
             organization_id="org_123",
@@ -105,6 +153,7 @@ class TestOrganizationMembershipsDelete:
         """Async delete works like sync version."""
 
         mock_clerk.organizations.add("org_async")
+        mock_clerk.users.add("user_async")
 
         await clerk.organization_memberships.create_async(
             organization_id="org_async",
@@ -132,6 +181,9 @@ class TestOrganizationMembershipsList:
         """List returns memberships matching organization and user filters."""
 
         mock_clerk.organizations.add("org_1")
+
+        for member_id in ("user_1", "user_2"):
+            mock_clerk.users.add(member_id)
         mock_clerk.organizations.add("org_2")
 
         clerk.organization_memberships.create(
@@ -169,6 +221,9 @@ class TestOrganizationMembershipsList:
         """List applies offset and limit while preserving total_count."""
 
         mock_clerk.organizations.add("org_page")
+
+        for member_id in ("user_1", "user_2", "user_3"):
+            mock_clerk.users.add(member_id)
 
         clerk.organization_memberships.create(
             organization_id="org_page",
@@ -208,6 +263,9 @@ class TestOrganizationMembershipsList:
 
         mock_clerk.organizations.add("org_filter")
 
+        for member_id in ("user_1", "user_2", "user_3"):
+            mock_clerk.users.add(member_id)
+
         clerk.organization_memberships.create(
             organization_id="org_filter",
             user_id="user_1",
@@ -246,6 +304,9 @@ class TestOrganizationMembershipsList:
 
         mock_clerk.organizations.add("org_gen")
 
+        for member_id in ("user_1", "user_2", "user_3", "user_4"):
+            mock_clerk.users.add(member_id)
+
         for user_id in ("user_1", "user_2", "user_3", "user_4"):
             clerk.organization_memberships.create(
                 organization_id="org_gen",
@@ -275,6 +336,9 @@ class TestOrganizationMembershipsList:
 
         mock_clerk.organizations.add("org_empty_uid")
 
+        for member_id in ("user_1", "user_2"):
+            mock_clerk.users.add(member_id)
+
         for user_id in ("user_1", "user_2"):
             clerk.organization_memberships.create(
                 organization_id="org_empty_uid",
@@ -303,6 +367,9 @@ class TestOrganizationMembershipsList:
         """An empty role generator leaves memberships unfiltered instead of returning none."""
 
         mock_clerk.organizations.add("org_empty_role")
+
+        for member_id in ("user_1", "user_2"):
+            mock_clerk.users.add(member_id)
 
         clerk.organization_memberships.create(
             organization_id="org_empty_role",
@@ -334,6 +401,9 @@ class TestOrganizationMembershipsList:
 
         mock_clerk.organizations.add("org_gen_role")
 
+        for member_id in ("user_1", "user_2"):
+            mock_clerk.users.add(member_id)
+
         clerk.organization_memberships.create(
             organization_id="org_gen_role",
             user_id="user_1",
@@ -361,6 +431,9 @@ class TestOrganizationMembershipsList:
         """List supports filtering by role."""
 
         mock_clerk.organizations.add("org_roles")
+
+        for member_id in ("user_1", "user_2"):
+            mock_clerk.users.add(member_id)
 
         clerk.organization_memberships.create(
             organization_id="org_roles",
@@ -390,6 +463,9 @@ class TestOrganizationMembershipsList:
         """Async list returns memberships matching filters."""
 
         mock_clerk.organizations.add("org_async")
+
+        for member_id in ("user_1", "user_2"):
+            mock_clerk.users.add(member_id)
         mock_clerk.organizations.add("org_other")
 
         await clerk.organization_memberships.create_async(
@@ -430,6 +506,9 @@ class TestOrganizationMembershipsList:
         """Async list accepts Clerk SDK optional parameters without failing."""
 
         mock_clerk.organizations.add("org_extended")
+
+        for member_id in ("user_a", "user_b"):
+            mock_clerk.users.add(member_id)
 
         await clerk.organization_memberships.create_async(
             organization_id="org_extended",
@@ -480,6 +559,9 @@ class TestOrganizationMembershipsReset:
         """Reset removes all memberships."""
 
         mock_clerk.organizations.add("org_1")
+
+        for member_id in ("user_1", "user_2"):
+            mock_clerk.users.add(member_id)
         mock_clerk.organizations.add("org_2")
 
         clerk.organization_memberships.create(
@@ -516,6 +598,7 @@ class TestFixtureIsolation:
         """First test creates a membership."""
 
         mock_clerk.organizations.add("org_isolation")
+        mock_clerk.users.add("user_isolation")
 
         clerk.organization_memberships.create(
             organization_id="org_isolation",

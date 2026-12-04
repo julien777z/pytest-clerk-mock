@@ -9,12 +9,13 @@ from clerk_backend_api.models.verifytotpop import CodeType
 from clerk_backend_api.types import UNSET, OptionalNullable
 
 from pytest_clerk_mock.models.errors import ClerkErrorCode
-from pytest_clerk_mock.models.organization import MockOrganizationMembershipsResponse
 from pytest_clerk_mock.models.user import (
     MockEmailAddress,
     MockPhoneNumber,
     MockUser,
 )
+from pytest_clerk_mock.services.organization_memberships import MockOrganizationMembershipsClient
+from pytest_clerk_mock.services.organizations import MockOrganizationsClient
 from pytest_clerk_mock.utils import (
     build_commerce_credit_balance_response,
     build_commerce_credit_ledger_response,
@@ -96,17 +97,16 @@ def build_trusted_device(
 class MockUsersClient:
     """Mock implementation of Clerk's Users API."""
 
-    def __init__(self) -> None:
+    def __init__(self, organizations: MockOrganizationsClient) -> None:
         self._users: dict[str, MockUser] = {}
         self._emails: dict[str, str] = {}
-        self._memberships: dict[str, MockOrganizationMembershipsResponse] = {}
+        self.organization_memberships = MockOrganizationMembershipsClient(organizations, self)
 
     def reset(self) -> None:
         """Clear all stored users and email mappings."""
 
         self._users.clear()
         self._emails.clear()
-        self._memberships.clear()
 
     def get_user_or_error(self, user_id: str) -> MockUser:
         """Return a stored user or raise the Clerk not-found error."""
@@ -192,23 +192,6 @@ class MockUsersClient:
         self._update_user(user_id, **{field_name: filtered_items})
 
         return models.DeletedObject(object=field_name, deleted=True, id=identifier)
-
-    def _build_instance_organization_memberships_response(
-        self,
-        *,
-        limit: int | None = 10,
-        offset: int | None = 0,
-    ) -> models.OrganizationMemberships:
-        """Build an instance-wide organization memberships response."""
-
-        memberships = [membership for response in self._memberships.values() for membership in response.data]
-        resolved_offset = offset or 0
-        resolved_limit = limit or 10
-
-        return models.OrganizationMemberships(
-            data=memberships[resolved_offset : resolved_offset + resolved_limit],
-            total_count=len(memberships),
-        )
 
     def add(
         self,
@@ -474,17 +457,12 @@ class MockUsersClient:
 
         if organization_id:
             organization_id_set = set(organization_id)
-            users = [
-                user
-                for user in users
-                if any(
-                    membership.organization_id in organization_id_set
-                    for membership in self._memberships.get(
-                        user.id,
-                        MockOrganizationMembershipsResponse(data=[], total_count=0),
-                    ).data
-                )
-            ]
+            member_ids = {
+                membership.user_id
+                for membership in self.organization_memberships.held()
+                if membership.organization_id in organization_id_set
+            }
+            users = [user for user in users if user.id in member_ids]
 
         if query:
             query_lower = query.lower()
@@ -669,6 +647,8 @@ class MockUsersClient:
         for email in user.email_addresses:
             self._emails.pop(email.email_address.lower(), None)
 
+        self.organization_memberships.remove_user(user_id)
+
         return models.DeletedObject(object="user", deleted=True, id=user.id)
 
     def count(
@@ -714,15 +694,6 @@ class MockUsersClient:
             total_count=len(users),
         )
 
-    def set_organization_memberships(
-        self,
-        user_id: str,
-        memberships: MockOrganizationMembershipsResponse,
-    ) -> None:
-        """Configure organization memberships for a user."""
-
-        self._memberships[user_id] = memberships
-
     def get_organization_memberships(
         self,
         *,
@@ -734,14 +705,15 @@ class MockUsersClient:
         timeout_ms: int | None = None,
         http_headers: Mapping[str, str] | None = None,
     ) -> models.OrganizationMemberships:
-        """Get organization memberships for a user (sync version)."""
+        """List the organization memberships of a user."""
 
-        _ = limit, offset, retries, server_url, timeout_ms, http_headers
+        _ = retries, server_url, timeout_ms, http_headers
 
-        return self._memberships.get(
-            user_id,
-            MockOrganizationMembershipsResponse(data=[], total_count=0),
-        )
+        memberships = [
+            membership for membership in self.organization_memberships.held() if membership.user_id == user_id
+        ]
+
+        return self.organization_memberships.page(memberships, limit, offset)
 
     def ban(
         self,
@@ -948,14 +920,11 @@ class MockUsersClient:
         timeout_ms: int | None = None,
         http_headers: Mapping[str, str] | None = None,
     ) -> models.OrganizationMemberships:
-        """List organization memberships configured on this mock instance."""
+        """List every organization membership of the instance."""
 
         _ = order_by, retries, server_url, timeout_ms, http_headers
 
-        return self._build_instance_organization_memberships_response(
-            limit=limit,
-            offset=offset,
-        )
+        return self.organization_memberships.page(self.organization_memberships.held(), limit, offset)
 
     def get_o_auth_access_token(
         self,
@@ -1195,7 +1164,7 @@ class MockUsersClient:
         timeout_ms: int | None = None,
         http_headers: Mapping[str, str] | None = None,
     ) -> models.OrganizationMemberships:
-        """Get organization memberships for a user (async version)."""
+        """Async version of get_organization_memberships."""
 
         return self.get_organization_memberships(
             user_id=user_id,

@@ -129,7 +129,7 @@ class TestErrors:
 
         users = await mock_clerk.sdk(retry_config=RETRY_WITHIN_TEN_SECONDS).users.list_async()
 
-        assert [user.id for user in users] == [clerk_seed.user_id]
+        assert {user.id for user in users} == {clerk_seed.user_id, clerk_seed.other_user_id}
         assert len(mock_clerk.requests) == 2
         assert mock_clerk.faults == []
         assert mock_clerk.retry_waits == [3.0]

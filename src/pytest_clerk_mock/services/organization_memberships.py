@@ -1,34 +1,23 @@
 from __future__ import annotations
 
-from typing import Any, Iterable, Mapping
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, Iterable, Mapping
 
 from clerk_backend_api import models, utils
-from clerk_backend_api.models import ClerkErrors
 from clerk_backend_api.types import UNSET, OptionalNullable
 
-from pytest_clerk_mock.models.errors import ClerkErrorCode
 from pytest_clerk_mock.models.organization import (
     MockOrganizationMembership,
     MockOrganizationMembershipsResponse,
-    MockPublicUserData,
 )
 from pytest_clerk_mock.services.organizations import MockOrganizationsClient
-from pytest_clerk_mock.services.users import MockUsersClient
-from pytest_clerk_mock.utils import create_clerk_error, generate_clerk_id
+from pytest_clerk_mock.utils import clerk_milliseconds, create_clerk_not_found_error, generate_clerk_id
+
+if TYPE_CHECKING:
+    from pytest_clerk_mock.services.users import MockUsersClient
 
 DEFAULT_LIST_LIMIT = 10
-MEMBERSHIP_NOT_FOUND_RESPONSE_TEXT = "Organization membership not found."
-
-
-def _create_membership_not_found_error(organization_id: str, user_id: str) -> ClerkErrors:
-    """Create a ClerkErrors exception for missing memberships."""
-
-    return create_clerk_error(
-        status_code=404,
-        response_text=MEMBERSHIP_NOT_FOUND_RESPONSE_TEXT,
-        code=ClerkErrorCode.RESOURCE_NOT_FOUND,
-        message=f"Organization membership not found: {organization_id}:{user_id}",
-    )
+MEMBERSHIP_KEY_TEMPLATE = "{organization_id}:{user_id}"
 
 
 class MockOrganizationMembershipsClient:
@@ -44,10 +33,53 @@ class MockOrganizationMembershipsClient:
 
         self._memberships.clear()
 
-    def _make_key(self, organization_id: str, user_id: str) -> str:
-        """Create a unique key for a membership."""
+    def get_stored_or_error(self, organization_id: str, user_id: str) -> MockOrganizationMembership:
+        """Return a stored membership, or raise the Clerk not-found error."""
 
-        return f"{organization_id}:{user_id}"
+        key = MEMBERSHIP_KEY_TEMPLATE.format(organization_id=organization_id, user_id=user_id)
+
+        if key not in self._memberships:
+            raise create_clerk_not_found_error(resource="Organization membership", identifier=key)
+
+        return self._memberships[key]
+
+    def present(self, membership: MockOrganizationMembership) -> MockOrganizationMembership:
+        """Return a stored membership with its organization and member as they stand now."""
+
+        return membership.model_copy(
+            update={
+                "organization": self._organizations.get_or_error(membership.organization_id),
+                "public_user_data": self._users.get_user_or_error(membership.user_id).to_public_user_data(),
+            }
+        )
+
+    def held(self) -> list[MockOrganizationMembership]:
+        """Return every membership in an organization the mock still holds."""
+
+        return [
+            self.present(membership)
+            for membership in self._memberships.values()
+            if self._organizations.find(membership.organization_id) is not None
+        ]
+
+    def remove_user(self, user_id: str) -> None:
+        """Remove every membership a user holds."""
+
+        self._memberships = {
+            key: membership for key, membership in self._memberships.items() if membership.user_id != user_id
+        }
+
+    def page(
+        self, memberships: list[MockOrganizationMembership], limit: int | None, offset: int | None
+    ) -> MockOrganizationMembershipsResponse:
+        """Return one page of memberships and their total count."""
+
+        start = offset or 0
+
+        return MockOrganizationMembershipsResponse(
+            data=memberships[start : start + (limit or DEFAULT_LIST_LIMIT)],
+            total_count=len(memberships),
+        )
 
     def create(
         self,
@@ -65,20 +97,27 @@ class MockOrganizationMembershipsClient:
         """Create a new organization membership."""
 
         _ = retries, server_url, timeout_ms, http_headers
-        key = self._make_key(organization_id, user_id)
+
+        self._organizations.get_or_error(organization_id)
+        self._users.get_user_or_error(user_id)
+
+        created_at = clerk_milliseconds(datetime.now())
         membership = MockOrganizationMembership(
             id=generate_clerk_id("orgmem"),
-            organization=self._organizations.get_or_error(organization_id),
             organization_id=organization_id,
             user_id=user_id,
-            public_user_data=MockPublicUserData.from_mock_user(user_id, self._users._users.get(user_id)),
             role=role,
             public_metadata={} if public_metadata is UNSET else public_metadata,
             private_metadata={} if private_metadata is UNSET else private_metadata,
+            created_at=created_at,
+            updated_at=created_at,
         )
-        self._memberships[key] = membership
 
-        return membership
+        self._memberships[
+            MEMBERSHIP_KEY_TEMPLATE.format(organization_id=organization_id, user_id=user_id)
+        ] = membership
+
+        return self.present(membership)
 
     async def create_async(
         self,
@@ -112,22 +151,21 @@ class MockOrganizationMembershipsClient:
         *,
         organization_id: str,
         user_id: str,
-    ) -> MockOrganizationMembership | None:
+    ) -> MockOrganizationMembership:
         """Get a membership by organization and user ID."""
 
-        key = self._make_key(organization_id, user_id)
+        return self.present(self.get_stored_or_error(organization_id, user_id))
 
-        return self._memberships.get(key)
-
-    def _public_user_data_str(
+    def public_user_data_value(
         self,
         membership: MockOrganizationMembership,
         key: str,
     ) -> str | None:
-        """Return string-valued public_user_data field if present."""
+        """Return a string field of a membership's public user data."""
 
-        if not isinstance(membership.public_user_data, dict):
-            return None
+        value = getattr(membership.public_user_data, key, None)
+
+        return value if isinstance(value, str) else None
 
         value = membership.public_user_data.get(key)
 
@@ -153,7 +191,7 @@ class MockOrganizationMembershipsClient:
         filtered_memberships: list[MockOrganizationMembership] = []
 
         for membership in memberships:
-            field_value = self._public_user_data_str(membership, key)
+            field_value = self.public_user_data_value(membership, key)
             if field_value is None:
                 continue
 
@@ -180,7 +218,7 @@ class MockOrganizationMembershipsClient:
         filtered_memberships: list[MockOrganizationMembership] = []
 
         for membership in memberships:
-            field_value = self._public_user_data_str(membership, key)
+            field_value = self.public_user_data_value(membership, key)
             if field_value is None:
                 continue
 
@@ -204,11 +242,11 @@ class MockOrganizationMembershipsClient:
         filtered_memberships: list[MockOrganizationMembership] = []
 
         for membership in memberships:
-            first_name = self._public_user_data_str(
+            first_name = self.public_user_data_value(
                 membership,
                 "first_name",
             )
-            last_name = self._public_user_data_str(
+            last_name = self.public_user_data_value(
                 membership,
                 "last_name",
             )
@@ -289,7 +327,7 @@ class MockOrganizationMembershipsClient:
 
         memberships.sort(
             key=lambda membership: (
-                self._public_user_data_str(membership, public_user_data_key) or ""
+                self.public_user_data_value(membership, public_user_data_key) or ""
             ).lower(),
             reverse=reverse,
         )
@@ -331,10 +369,8 @@ class MockOrganizationMembershipsClient:
         web3_wallet = list(web3_wallet) if web3_wallet is not None else None
         role = list(role) if role is not None else None
 
-        memberships: list[MockOrganizationMembership] = [
-            membership
-            for membership in self._memberships.values()
-            if membership.organization_id == organization_id
+        memberships = [
+            membership for membership in self.held() if membership.organization_id == organization_id
         ]
         memberships = self._filter_by_user_ids(memberships, user_ids=user_id)
 
@@ -401,15 +437,7 @@ class MockOrganizationMembershipsClient:
 
         self._apply_ordering(memberships, order_by=order_by)
 
-        total_count = len(memberships)
-        normalized_offset = offset or 0
-        normalized_limit = limit or DEFAULT_LIST_LIMIT
-        memberships = memberships[normalized_offset : normalized_offset + normalized_limit]
-
-        return MockOrganizationMembershipsResponse(
-            data=memberships,
-            total_count=total_count,
-        )
+        return self.page(memberships, limit, offset)
 
     async def list_async(
         self,
@@ -478,15 +506,17 @@ class MockOrganizationMembershipsClient:
         """Update a membership role."""
 
         _ = retries, server_url, timeout_ms, http_headers
-        key = self._make_key(organization_id, user_id)
-        if key not in self._memberships:
-            raise _create_membership_not_found_error(organization_id, user_id)
 
-        membership = self._memberships[key]
-        updated_membership = membership.model_copy(update={"role": role})
-        self._memberships[key] = updated_membership
+        membership = self.get_stored_or_error(organization_id, user_id)
+        updated = membership.model_copy(
+            update={"role": role, "updated_at": clerk_milliseconds(datetime.now())}
+        )
 
-        return updated_membership
+        self._memberships[
+            MEMBERSHIP_KEY_TEMPLATE.format(organization_id=organization_id, user_id=user_id)
+        ] = updated
+
+        return self.present(updated)
 
     def update_metadata(
         self,
@@ -503,12 +533,9 @@ class MockOrganizationMembershipsClient:
         """Merge metadata into a membership."""
 
         _ = retries, server_url, timeout_ms, http_headers
-        key = self._make_key(organization_id, user_id)
-        if key not in self._memberships:
-            raise _create_membership_not_found_error(organization_id, user_id)
 
-        membership = self._memberships[key]
-        updated_membership = membership.model_copy(
+        membership = self.get_stored_or_error(organization_id, user_id)
+        updated = membership.model_copy(
             update={
                 "public_metadata": {**(membership.public_metadata or {}), **(public_metadata or {})},
                 "private_metadata": {
@@ -517,9 +544,11 @@ class MockOrganizationMembershipsClient:
                 },
             }
         )
-        self._memberships[key] = updated_membership
+        self._memberships[
+            MEMBERSHIP_KEY_TEMPLATE.format(organization_id=organization_id, user_id=user_id)
+        ] = updated
 
-        return updated_membership
+        return self.present(updated)
 
     async def update_async(
         self,
@@ -582,11 +611,14 @@ class MockOrganizationMembershipsClient:
         """Delete a membership."""
 
         _ = retries, server_url, timeout_ms, http_headers
-        key = self._make_key(organization_id, user_id)
-        if key not in self._memberships:
-            raise _create_membership_not_found_error(organization_id, user_id)
 
-        return self._memberships.pop(key)
+        deleted = self.present(self.get_stored_or_error(organization_id, user_id))
+
+        self._memberships.pop(
+            MEMBERSHIP_KEY_TEMPLATE.format(organization_id=organization_id, user_id=user_id)
+        )
+
+        return deleted
 
     async def delete_async(
         self,

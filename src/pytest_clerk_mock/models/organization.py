@@ -1,8 +1,7 @@
-from typing import Any, Self
+from typing import Any
 
+from clerk_backend_api import models
 from pydantic import BaseModel, Field
-
-from pytest_clerk_mock.models.user import MockUser
 
 
 class MockOrganization(BaseModel):
@@ -28,37 +27,6 @@ class MockOrganization(BaseModel):
     role_set_key: str | None = None
 
 
-class MockPublicUserData(BaseModel):
-    """Public data of the user an organization membership belongs to."""
-
-    user_id: str
-    first_name: str | None = None
-    last_name: str | None = None
-    profile_image_url: str = ""
-    image_url: str = ""
-    has_image: bool = False
-    identifier: str = ""
-    username: str | None = None
-
-    @classmethod
-    def from_mock_user(cls, user_id: str, user: MockUser | None) -> Self:
-        """Build the public data Clerk shows for a member, from the stored user when the mock holds it."""
-
-        if user is None:
-            return cls(user_id=user_id)
-
-        return cls(
-            user_id=user_id,
-            first_name=user.first_name,
-            last_name=user.last_name,
-            profile_image_url=user.profile_image_url,
-            image_url=user.image_url,
-            has_image=user.has_image,
-            identifier=user.email_addresses[0].email_address if user.email_addresses else "",
-            username=user.username,
-        )
-
-
 class MockOrganizationMembership(BaseModel):
     """Represents a user's membership in an organization."""
 
@@ -68,9 +36,9 @@ class MockOrganizationMembership(BaseModel):
     role_name: str = ""
     permissions: list[str] = Field(default_factory=list)
     organization: MockOrganization | None = None
-    organization_id: str | None = None
-    user_id: str | None = None
-    public_user_data: MockPublicUserData | None = None
+    organization_id: str
+    user_id: str
+    public_user_data: models.OrganizationMembershipPublicUserData | None = None
     public_metadata: dict | None = None
     private_metadata: dict | None = None
     created_at: int = 0

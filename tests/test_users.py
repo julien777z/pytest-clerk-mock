@@ -231,6 +231,57 @@ class TestUserAdd:
         assert exc_info.value.data.errors[0].code == ClerkErrorCode.IDENTIFIER_EXISTS
 
 
+class TestUserOrganizationMemberships:
+    """Tests for reading a user's organization memberships."""
+
+    async def test_memberships_read_from_the_memberships_service(
+        self, mock_clerk: MockClerkClient, clerk: Clerk
+    ) -> None:
+        """A user's memberships, the instance's and the organization filter all read one store."""
+
+        mock_clerk.users.add("user_member")
+        mock_clerk.users.add("user_outsider")
+
+        for organization_id, role in (("org_first", "org:admin"), ("org_second", "org:member")):
+            mock_clerk.organizations.add(organization_id)
+            mock_clerk.organization_memberships.create(
+                organization_id=organization_id, user_id="user_member", role=role
+            )
+
+        memberships = await clerk.users.get_organization_memberships_async(user_id="user_member")
+        members = clerk.users.list(request=GetUserListRequest(organization_id=["org_first"]))
+
+        assert [(membership.organization.id, membership.role) for membership in memberships.data] == [
+            ("org_first", "org:admin"),
+            ("org_second", "org:member"),
+        ]
+        assert clerk.users.get_instance_organization_memberships().total_count == 2
+        assert [user.id for user in members] == ["user_member"]
+
+    def test_user_without_memberships_has_none(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """A user outside every organization has no memberships."""
+
+        mock_clerk.users.add("user_alone")
+
+        memberships = clerk.users.get_organization_memberships(user_id="user_alone")
+
+        assert memberships.total_count == 0
+        assert memberships.data == []
+
+    def test_deleted_user_leaves_its_organizations(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """Deleting a user removes its memberships."""
+
+        mock_clerk.users.add("user_leaving")
+        mock_clerk.organizations.add("org_kept")
+        mock_clerk.organization_memberships.create(
+            organization_id="org_kept", user_id="user_leaving", role="org:member"
+        )
+
+        clerk.users.delete(user_id="user_leaving")
+
+        assert clerk.organization_memberships.list(organization_id="org_kept").total_count == 0
+
+
 class TestUserGet:
     """Tests for getting users by ID."""
 

@@ -13,11 +13,6 @@ from clerk_backend_api.types.basemodel import Unset
 from clerk_backend_api.utils import RetryConfig
 
 from pytest_clerk_mock.models.auth import DEFAULT_ORG_ROLE, AuthIdentity, MockClerkUser
-from pytest_clerk_mock.models.organization import (
-    MockOrganization,
-    MockOrganizationMembership,
-    MockOrganizationMembershipsResponse,
-)
 from pytest_clerk_mock.models.transport import ClerkFault
 from pytest_clerk_mock.services.actor_tokens import MockActorTokensClient
 from pytest_clerk_mock.services.email_addresses import MockEmailAddressesClient
@@ -56,16 +51,15 @@ class MockClerkClient:
         default_org_id: str | None = "org_test_123",
         default_org_role: str = DEFAULT_ORG_ROLE,
     ) -> None:
-        self._users = MockUsersClient()
         self._organizations = MockOrganizationsClient()
-        self._organization_memberships = MockOrganizationMembershipsClient(self._organizations, self._users)
+        self._users = MockUsersClient(self._organizations)
+        self._organization_memberships = self._users.organization_memberships
         self._email_addresses = MockEmailAddressesClient(self._users)
         self._actor_tokens = MockActorTokensClient(self._users)
         self._sessions = MockSessionsClient(self._users)
         self._jwks = MockJwksClient()
         self._sign_in_tokens = MockSignInTokensClient(self._users)
         self._invitations = MockInvitationsClient()
-        self._memberships: dict[str, list[MockOrganizationMembership]] = {}
         self.identity = AuthIdentity(
             user_id=default_user_id,
             org_id=None if default_user_id is None else default_org_id,
@@ -149,7 +143,6 @@ class MockClerkClient:
         self._sign_in_tokens.reset()
         self._invitations.reset()
         self.identity = AuthIdentity()
-        self._memberships.clear()
         self.requests.clear()
         self.faults.clear()
         self.retry_waits.clear()
@@ -301,38 +294,3 @@ class MockClerkClient:
 
         with self.as_user(user.value, org_id, org_role, actor):
             yield
-
-    def add_organization_membership(
-        self,
-        user_id: str,
-        org_id: str,
-        role: str = "org:member",
-        org_name: str = "",
-    ) -> MockOrganizationMembership:
-        """Add an organization membership for a user."""
-
-        membership = MockOrganizationMembership(
-            id=generate_clerk_id("orgmem"),
-            role=role,
-            organization=MockOrganization(id=org_id, name=org_name),
-        )
-
-        if user_id not in self._memberships:
-            self._memberships[user_id] = []
-
-        self._memberships[user_id].append(membership)
-
-        return membership
-
-    async def _get_organization_memberships_async(
-        self,
-        user_id: str,
-    ) -> MockOrganizationMembershipsResponse:
-        """Get organization memberships for a user (internal async method)."""
-
-        memberships = self._memberships.get(user_id, [])
-
-        return MockOrganizationMembershipsResponse(
-            data=memberships,
-            total_count=len(memberships),
-        )
