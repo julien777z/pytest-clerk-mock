@@ -21,7 +21,7 @@ from clerk_backend_api.types import UNSET, OptionalNullable
 
 from pytest_clerk_mock.client import MockClerkClient
 from pytest_clerk_mock.models.errors import ClerkErrorCode
-from tests.fixtures.sdk import SDK_DEPRECATION_FILTER
+from tests.fixtures.sdk import SDK_DEPRECATION_MESSAGE
 
 SIGNED_UP_DAYS_AGO = timedelta(days=3)
 INVALID_LEGAL_ACCEPTED_AT_VALUES = (
@@ -1052,7 +1052,6 @@ class TestUserBiometricCredentials:
 
         assert exc_info.value.raw_response.status_code == HTTPStatus.NOT_FOUND
 
-    @pytest.mark.filterwarnings(SDK_DEPRECATION_FILTER)
     def test_trusted_devices_are_the_biometric_credentials(
         self, mock_clerk: MockClerkClient, clerk: Clerk
     ) -> None:
@@ -1061,9 +1060,11 @@ class TestUserBiometricCredentials:
         user = clerk.users.create(email_address=["device@example.test"])
         credential = mock_clerk.users.add_biometric_credential(user.id)
 
-        devices = clerk.users.list_trusted_devices(user_id=user.id)
+        with pytest.warns(DeprecationWarning, match=SDK_DEPRECATION_MESSAGE):
+            devices = clerk.users.list_trusted_devices(user_id=user.id)
 
-        clerk.users.revoke_trusted_device(user_id=user.id, trusted_device_id=credential.id)
+        with pytest.warns(DeprecationWarning, match=SDK_DEPRECATION_MESSAGE):
+            clerk.users.revoke_trusted_device(user_id=user.id, trusted_device_id=credential.id)
 
         assert [device.id for device in devices.data] == [credential.id]
         assert clerk.users.list_biometric_credentials(user_id=user.id).data == []

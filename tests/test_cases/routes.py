@@ -7,11 +7,11 @@ from clerk_backend_api import models
 
 from pytest_clerk_mock.models.transport import ClerkRoute
 from pytest_clerk_mock.transport import SDK_SERVICES
+from tests.fixtures.sdk import SDK_DEPRECATION_MESSAGE
 from tests.fixtures.seed import SEED_PASSWORD
 from tests.models.seed import ClerkSeed
 
 SESSION_EXTENSION: Final[timedelta] = timedelta(days=30)
-SDK_DEPRECATION_MESSAGE: Final[str] = "DEPRECATED"
 
 
 def expect_sdk_deprecation(route: ClerkRoute) -> AbstractContextManager[object]:

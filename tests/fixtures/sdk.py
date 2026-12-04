@@ -6,7 +6,7 @@ from clerk_backend_api import Clerk
 from pytest_clerk_mock import MockClerkClient, create_mock_clerk_fixture
 
 SDK_ASYNC_METHOD_SUFFIX: Final[str] = "_async"
-SDK_DEPRECATION_FILTER: Final[str] = "ignore:.*DEPRECATED.*:DeprecationWarning"
+SDK_DEPRECATION_MESSAGE: Final[str] = "DEPRECATED"
 
 custom_defaults_clerk = create_mock_clerk_fixture(
     default_user_id="custom_user",
