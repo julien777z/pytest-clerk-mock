@@ -196,7 +196,7 @@ class TestOrganizationUpdate:
 
         assert clerk.organizations.get(organization_id=organization.id).admin_delete_enabled is True
 
-    def test_update_enables_self_serve_features(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+    def test_enables_self_serve_features(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
         """Test that the self-serve SSO and directory sync switches are stored."""
 
         organization = clerk.organizations.create(request=models.CreateOrganizationRequestBody(name="Acme"))

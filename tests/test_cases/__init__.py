@@ -1,3 +1,3 @@
-from tests.test_cases.routes import ROUTE_CASES, SDK_ASYNC_METHOD_SUFFIX, route_arguments
+from tests.test_cases.routes import expect_sdk_deprecation, route_arguments
 
-__all__ = ["ROUTE_CASES", "SDK_ASYNC_METHOD_SUFFIX", "route_arguments"]
+__all__ = ["expect_sdk_deprecation", "route_arguments"]

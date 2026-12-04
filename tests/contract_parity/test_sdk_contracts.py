@@ -12,7 +12,7 @@ from tests.contract_parity.utils import (
     discover_sdk_operations,
     domain_parameter_names,
 )
-from tests.test_cases import SDK_ASYNC_METHOD_SUFFIX
+from tests.fixtures.sdk import SDK_ASYNC_METHOD_SUFFIX
 
 
 class TestSdkServiceContracts:

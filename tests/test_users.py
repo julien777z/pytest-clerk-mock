@@ -5,6 +5,7 @@ import pytest
 from clerk_backend_api import Clerk
 from clerk_backend_api.models import (
     Action,
+    BiometricCredentialStatus,
     ClerkErrors,
     CreateOrganizationRequestBody,
     CreateSessionRequestBody,
@@ -20,6 +21,7 @@ from clerk_backend_api.types import UNSET, OptionalNullable
 
 from pytest_clerk_mock.client import MockClerkClient
 from pytest_clerk_mock.models.errors import ClerkErrorCode
+from tests.fixtures.sdk import SDK_DEPRECATION_FILTER
 
 SIGNED_UP_DAYS_AGO = timedelta(days=3)
 INVALID_LEGAL_ACCEPTED_AT_VALUES = (
@@ -127,9 +129,7 @@ class TestUserCreate:
         assert user.unsafe_metadata == {"preferences": {"theme": "dark"}}
 
     @pytest.mark.parametrize("enabled", [True, False])
-    def test_create_user_keeps_self_service_flags(
-        self, mock_clerk: MockClerkClient, clerk: Clerk, enabled: bool
-    ) -> None:
+    def test_keeps_self_service_flags(self, mock_clerk: MockClerkClient, clerk: Clerk, enabled: bool) -> None:
         """Test that the delete-self and create-organization flags read back as created."""
 
         user = clerk.users.create(delete_self_enabled=enabled, create_organization_enabled=enabled)
@@ -209,7 +209,7 @@ class TestUserCreate:
         assert clerk.users.create(email_address=["test@example.com"]).id.startswith("user_")
 
     def test_imported_user_keeps_its_sign_up_time(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
-        """A user created with a past created_at holds it and is listed among users created before now."""
+        """Test that a user created with a past created_at holds it and lists as created before now."""
 
         signed_up_at = datetime.now(UTC) - SIGNED_UP_DAYS_AGO
         signed_up_ms = int(signed_up_at.timestamp() * 1000)
@@ -225,7 +225,7 @@ class TestUserCreate:
         assert [user.id for user in listed] == [imported.id]
 
     def test_create_user_with_timezone(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
-        """A user's IANA timezone is stored and read back."""
+        """Test that a user's IANA timezone is stored and read back."""
 
         user = clerk.users.create(email_address=["zone@example.test"], timezone="Europe/Paris")
 
@@ -264,7 +264,7 @@ class TestUserAdd:
         assert user.legal_accepted_at == 1350717320902
 
     def test_added_user_keeps_its_created_at(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
-        """A user seeded with created_at reads back created at that time through the SDK."""
+        """Test that a user seeded with created_at reads back created at that time through the SDK."""
 
         mock_clerk.users.add("user_chosen", created_at="2012-10-20T07:15:20.902Z")
 
@@ -551,14 +551,14 @@ class TestUserUpdate:
     def test_sets_or_clears_timezone(
         self, mock_clerk: MockClerkClient, clerk: Clerk, timezone: str | None, expected: str | None
     ) -> None:
-        """Update sets a timezone, and an explicit null clears it."""
+        """Test that update sets a timezone and an explicit null clears it."""
 
         user = clerk.users.create(email_address=["zone@example.test"], timezone="Europe/Paris")
 
         assert clerk.users.update(user_id=user.id, timezone=timezone).timezone == expected
 
-    def test_update_replaces_created_at(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
-        """Update stores a new RFC3339 created_at as epoch milliseconds."""
+    def test_replaces_created_at(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """Test that update stores a new RFC3339 created_at as epoch milliseconds."""
 
         user = clerk.users.create(email_address=["test@example.com"])
 
@@ -938,10 +938,10 @@ class TestUserLockout:
         ("operation", "arguments"),
         [("verify_password", {"password": "locked-password-1"}), ("verify_totp", {"code": "123456"})],
     )
-    def test_locked_user_is_refused_when_lockout_is_honored(
+    def test_refused_when_lockout_is_honored(
         self, mock_clerk: MockClerkClient, clerk: Clerk, operation: str, arguments: dict[str, str]
     ) -> None:
-        """A locked user's password or code check answers 403 user_locked only when asked to honor lockout."""
+        """Test that a locked user's check answers 403 user_locked only when it honors lockout."""
 
         user = clerk.users.create(
             email_address=["locked@example.test"], password="locked-password-1", locked=True
@@ -961,8 +961,8 @@ class TestUserLockout:
 class TestUserMerge:
     """Tests for merging one user into another."""
 
-    def test_merge_moves_the_other_users_records(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
-        """A merge moves identifiers, memberships and missing fields, then deletes the other user."""
+    def test_moves_the_other_users_records(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """Test that a merge moves identifiers, memberships and missing fields, then deletes the user."""
 
         user = clerk.users.create(email_address=["kept@example.test"], public_metadata={"plan": "pro"})
         other = clerk.users.create(
@@ -1002,7 +1002,7 @@ class TestUserMerge:
             clerk.users.get(user_id=other.id)
 
     def test_dry_run_changes_nothing(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
-        """A dry run returns the merged user and leaves both users as they were."""
+        """Test that a dry run returns the merged user and leaves both users as they were."""
 
         user = clerk.users.create(email_address=["kept@example.test"])
         other = clerk.users.create(email_address=["merged@example.test"])
@@ -1013,8 +1013,8 @@ class TestUserMerge:
         assert len(clerk.users.get(user_id=user.id).email_addresses) == 1
         assert clerk.users.get(user_id=other.id).id == other.id
 
-    def test_refused_merge_lists_every_reason(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
-        """A merge of a banned user into itself is refused with 409 naming each reason."""
+    def test_refusal_lists_every_reason(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """Test that merging a banned user into itself is refused with 409 naming each reason."""
 
         user = clerk.users.create(email_address=["banned@example.test"], banned=True)
 
@@ -1032,7 +1032,7 @@ class TestUserBiometricCredentials:
     """Tests for a user's biometric credentials, also served as trusted devices."""
 
     def test_revoked_credential_leaves_the_list(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
-        """An enrolled credential is listed until revoked, and a second revoke is not found."""
+        """Test that an enrolled credential is listed until revoked and a second revoke is not found."""
 
         user = clerk.users.create(email_address=["device@example.test"])
         credential = mock_clerk.users.add_biometric_credential(user.id)
@@ -1043,7 +1043,7 @@ class TestUserBiometricCredentials:
         )
 
         assert [item.id for item in listed.data] == [credential.id]
-        assert revoked.status.value == "revoked"
+        assert revoked.status is BiometricCredentialStatus.REVOKED
         assert revoked.revoked_at is not None
         assert clerk.users.list_biometric_credentials(user_id=user.id).total_count == 0
 
@@ -1052,11 +1052,11 @@ class TestUserBiometricCredentials:
 
         assert exc_info.value.raw_response.status_code == HTTPStatus.NOT_FOUND
 
-    @pytest.mark.filterwarnings("ignore:.*DEPRECATED.*:DeprecationWarning")
+    @pytest.mark.filterwarnings(SDK_DEPRECATION_FILTER)
     def test_trusted_devices_are_the_biometric_credentials(
         self, mock_clerk: MockClerkClient, clerk: Clerk
     ) -> None:
-        """The deprecated trusted-device operations list and revoke the same credentials."""
+        """Test that the deprecated trusted-device operations list and revoke the same credentials."""
 
         user = clerk.users.create(email_address=["device@example.test"])
         credential = mock_clerk.users.add_biometric_credential(user.id)

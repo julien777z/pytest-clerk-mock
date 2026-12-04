@@ -24,7 +24,7 @@ from pytest_clerk_mock.services.organizations import MockOrganizationsClient
 from pytest_clerk_mock.services.sessions import MockSessionsClient
 from pytest_clerk_mock.services.sign_in_tokens import MockSignInTokensClient
 from pytest_clerk_mock.services.users import MockUsersClient
-from tests.test_cases import SDK_ASYNC_METHOD_SUFFIX
+from tests.fixtures.sdk import SDK_ASYNC_METHOD_SUFFIX
 
 SELF_PARAMETER_NAME: Final[str] = "self"
 SDK_REQUEST_OPTIONS: Final[frozenset[str]] = frozenset(

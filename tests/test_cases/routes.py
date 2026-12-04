@@ -1,33 +1,26 @@
+from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
 import pytest
-from _pytest.mark import ParameterSet
 from clerk_backend_api import models
 
 from pytest_clerk_mock.models.transport import ClerkRoute
-from pytest_clerk_mock.transport import CLERK_ROUTES, SDK_SERVICES
+from pytest_clerk_mock.transport import SDK_SERVICES
 from tests.fixtures.seed import SEED_PASSWORD
 from tests.models.seed import ClerkSeed
 
-SDK_ASYNC_METHOD_SUFFIX: Final[str] = "_async"
-SDK_DEPRECATION_FILTER: Final[str] = "ignore:.*DEPRECATED.*:DeprecationWarning"
 SESSION_EXTENSION: Final[timedelta] = timedelta(days=30)
+SDK_DEPRECATION_MESSAGE: Final[str] = "DEPRECATED"
 
 
-def build_route_case(route: ClerkRoute) -> ParameterSet:
-    """Return a route's test case, tolerating the warning of an operation the SDK deprecates."""
+def expect_sdk_deprecation(route: ClerkRoute) -> AbstractContextManager[object]:
+    """Expect the SDK's deprecation warning when calling an operation it deprecates."""
 
-    deprecated = hasattr(getattr(SDK_SERVICES[route.service], route.operation), "__deprecated__")
+    if hasattr(getattr(SDK_SERVICES[route.service], route.operation), "__deprecated__"):
+        return pytest.warns(DeprecationWarning, match=SDK_DEPRECATION_MESSAGE)
 
-    return pytest.param(
-        route,
-        id=f"{route.service}.{route.operation}",
-        marks=pytest.mark.filterwarnings(SDK_DEPRECATION_FILTER) if deprecated else (),
-    )
-
-
-ROUTE_CASES: Final[tuple[ParameterSet, ...]] = tuple(build_route_case(route) for route in CLERK_ROUTES)
+    return nullcontext()
 
 
 def route_arguments(seed: ClerkSeed, route: ClerkRoute) -> dict[str, object]:
