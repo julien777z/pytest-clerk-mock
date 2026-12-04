@@ -78,7 +78,8 @@ The transport serves every operation of these SDK services under `https://api.cl
 | `invitations` | `mock_clerk.invitations.issued` |
 | `jwks` | the public key that verifies session tokens |
 
-Each service on `mock_clerk` has the SDK's method signatures, so tests can seed state directly:
+Each service on `mock_clerk` is the seeding API: its methods, `_async` twins included, take the
+SDK's own parameters, so a test seeds state with the same calls it makes through the SDK:
 
 ```python
 organization = mock_clerk.organizations.create(request={"name": "Acme"})

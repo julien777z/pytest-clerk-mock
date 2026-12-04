@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-from typing import Callable, List, Mapping, Tuple
+from typing import Mapping
 
-import httpx
 from clerk_backend_api import models, utils
-from clerk_backend_api._hooks.types import HookContext
 from clerk_backend_api.types import UNSET, OptionalNullable
 
 from pytest_clerk_mock.tokens import build_session_jwks
-from pytest_clerk_mock.utils import build_http_response
 
 
 class MockJwksClient:
@@ -28,20 +25,6 @@ class MockJwksClient:
 
         return build_session_jwks()
 
-    def do_request(
-        self,
-        hook_ctx: HookContext,
-        request: httpx.Request,
-        is_error_status_code: Callable[[int], bool],
-        stream: bool = False,
-        retry_config: Tuple[utils.RetryConfig, List[str]] | None = None,
-    ) -> httpx.Response:
-        """Return a generic successful response for low-level SDK hooks."""
-
-        _ = hook_ctx, request, is_error_status_code, stream, retry_config
-
-        return build_http_response()
-
     async def get_jwks_async(
         self,
         *,
@@ -57,22 +40,4 @@ class MockJwksClient:
             server_url=server_url,
             timeout_ms=timeout_ms,
             http_headers=http_headers,
-        )
-
-    async def do_request_async(
-        self,
-        hook_ctx: HookContext,
-        request: httpx.Request,
-        is_error_status_code: Callable[[int], bool],
-        stream: bool = False,
-        retry_config: Tuple[utils.RetryConfig, List[str]] | None = None,
-    ) -> httpx.Response:
-        """Async version of do_request."""
-
-        return self.do_request(
-            hook_ctx,
-            request,
-            is_error_status_code,
-            stream=stream,
-            retry_config=retry_config,
         )

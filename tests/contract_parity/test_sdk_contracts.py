@@ -6,7 +6,6 @@ from tests.contract_parity.utils import (
     EXPECTED_CLIENT_METHODS,
     EXPECTED_CLIENT_PROPERTIES,
     EXPORTED_MODEL_CONTRACTS,
-    LOW_LEVEL_SDK_METHODS,
     SERVICE_CONTRACTS,
     assert_model_fields_cover_real_model,
     assert_signature_matches,
@@ -136,9 +135,7 @@ class TestRouteContracts:
 
         real_owner = next(real for real, mock, _ in SERVICE_CONTRACTS if mock is mock_owner)
         operations = {
-            name
-            for name in discover_public_methods(real_owner)
-            if not name.endswith(ASYNC_METHOD_SUFFIX) and name not in LOW_LEVEL_SDK_METHODS
+            name for name in discover_public_methods(real_owner) if not name.endswith(ASYNC_METHOD_SUFFIX)
         }
 
         routed = {route.operation for route in CLERK_ROUTES if route.service == service}

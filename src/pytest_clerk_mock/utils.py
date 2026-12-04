@@ -62,12 +62,6 @@ def create_clerk_error(
     )
 
 
-def build_http_response() -> httpx.Response:
-    """Build a generic successful HTTP response for low-level SDK hooks."""
-
-    return httpx.Response(status_code=HTTPStatus.OK, json={})
-
-
 def build_commerce_subscription(*, payer_id: str) -> models.CommerceSubscription:
     """Build a minimal CommerceSubscription payload."""
 

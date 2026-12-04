@@ -26,7 +26,7 @@ from pytest_clerk_mock.services.users import MockUsersClient
 
 SELF_PARAMETER_NAME: Final[str] = "self"
 RETURN_KEY: Final[str] = "return"
-LOW_LEVEL_SDK_METHODS: Final[frozenset[str]] = frozenset({"do_request"})
+LOW_LEVEL_SDK_METHODS: Final[frozenset[str]] = frozenset({"do_request", "do_request_async"})
 SERVICE_CONTRACTS: Final[tuple[tuple[type[object], type[object], frozenset[str]], ...]] = (
     (Users, MockUsersClient, frozenset({"reset", "set_organization_memberships"})),
     (OrganizationsSDK, MockOrganizationsClient, frozenset({"add", "reset"})),
@@ -80,12 +80,12 @@ def callable_name(callable_obj: Any) -> str:
 
 
 def discover_public_methods(owner: type[object]) -> dict[str, Any]:
-    """Return all public callable attributes for a class."""
+    """Return the public callable attributes of a class, apart from the SDK's raw request sender."""
 
     return {
         name: member
         for name, member in inspect.getmembers(owner, predicate=callable)
-        if not name.startswith("_")
+        if not name.startswith("_") and name not in LOW_LEVEL_SDK_METHODS
     }
 
 

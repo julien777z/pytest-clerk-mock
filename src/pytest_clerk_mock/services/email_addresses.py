@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 from http import HTTPStatus
-from typing import Callable, Final, List, Mapping, Tuple
+from typing import Final, Mapping
 
-import httpx
 from clerk_backend_api import models, utils
-from clerk_backend_api._hooks.types import HookContext
 from clerk_backend_api.models import ClerkErrors
 from clerk_backend_api.models.replaceuseremailaddressop import IdentificationStatus
 from clerk_backend_api.types import UNSET, OptionalNullable
@@ -13,7 +11,6 @@ from clerk_backend_api.types import UNSET, OptionalNullable
 from pytest_clerk_mock.models.user import MockEmailAddress, MockUser, MockVerification
 from pytest_clerk_mock.services.users import MockUsersClient
 from pytest_clerk_mock.utils import (
-    build_http_response,
     create_clerk_error,
     generate_clerk_id,
     get_request_value,
@@ -283,20 +280,6 @@ class MockEmailAddressesClient:
 
         return _build_verification_response(VERIFIED_STATUS)
 
-    def do_request(
-        self,
-        hook_ctx: HookContext,
-        request: httpx.Request,
-        is_error_status_code: Callable[[int], bool],
-        stream: bool = False,
-        retry_config: Tuple[utils.RetryConfig, List[str]] | None = None,
-    ) -> httpx.Response:
-        """Return a generic successful response for low-level SDK hooks."""
-
-        _ = hook_ctx, request, is_error_status_code, stream, retry_config
-
-        return build_http_response()
-
     async def create_async(
         self,
         *,
@@ -446,22 +429,4 @@ class MockEmailAddressesClient:
             server_url=server_url,
             timeout_ms=timeout_ms,
             http_headers=http_headers,
-        )
-
-    async def do_request_async(
-        self,
-        hook_ctx: HookContext,
-        request: httpx.Request,
-        is_error_status_code: Callable[[int], bool],
-        stream: bool = False,
-        retry_config: Tuple[utils.RetryConfig, List[str]] | None = None,
-    ) -> httpx.Response:
-        """Async version of do_request."""
-
-        return self.do_request(
-            hook_ctx,
-            request,
-            is_error_status_code,
-            stream=stream,
-            retry_config=retry_config,
         )
