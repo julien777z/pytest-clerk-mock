@@ -159,9 +159,10 @@ options = AuthenticateRequestOptions(
   identity, and no header while nobody is signed in.
 - `GET /v1/jwks` serves the public key, so verification without `jwt_key` works through
   `mock_clerk.route(httpx_mock)`. Sessions' `create_token` signs with the same key, honors
-  `expires_in_seconds` and names the session's active organization with the member's role. A session
-  that is no longer active, after `revoke` or `mock_clerk.sessions.set_status(session_id, status)`,
-  gets Clerk's 401 `signed_out` error instead.
+  `expires_in_seconds` and names the session's active organization with the member's role. For a
+  session that is no longer active, after `revoke`, its user's deletion or
+  `mock_clerk.sessions.set_status(session_id, status)`, the mock returns a 401 error body instead,
+  which the SDK raises as `ClerkErrors`.
 - Sign-in tokens carry a ticket and its URL, signed with a key of their own, so the session token
   key never verifies a ticket.
 

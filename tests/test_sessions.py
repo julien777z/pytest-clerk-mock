@@ -116,7 +116,7 @@ class TestSessions:
     def test_inactive_session_issues_no_token(
         self, mock_clerk: MockClerkClient, clerk: Clerk, status: Status, templated: bool
     ) -> None:
-        """Test that a session no longer active is refused a token with Clerk's signed-out error."""
+        """Test that a session no longer active is refused a token with a 401 error body."""
 
         user = clerk.users.create(email_address=["session@example.test"])
         session = clerk.sessions.create(request=CreateSessionRequestBody(user_id=user.id))
