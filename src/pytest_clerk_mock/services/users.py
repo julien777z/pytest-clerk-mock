@@ -79,32 +79,11 @@ def user_order_value(user: MockUser, field: UserOrderField) -> int | str | None:
 
     match field:
         case UserOrderField.EMAIL_ADDRESS:
-            return next(
-                (
-                    email.email_address
-                    for email in user.email_addresses
-                    if email.id == user.primary_email_address_id
-                ),
-                None,
-            )
+            return user.primary_email_address
         case UserOrderField.PHONE_NUMBER:
-            return next(
-                (
-                    phone.phone_number
-                    for phone in user.phone_numbers
-                    if phone.id == user.primary_phone_number_id
-                ),
-                None,
-            )
+            return user.primary_phone_number
         case UserOrderField.WEB3_WALLET:
-            return next(
-                (
-                    wallet.get("web3_wallet")
-                    for wallet in user.web3_wallets
-                    if wallet.get("id") == user.primary_web3_wallet_id
-                ),
-                None,
-            )
+            return user.primary_web3_wallet
         case _:
             return getattr(user, field.value)
 
