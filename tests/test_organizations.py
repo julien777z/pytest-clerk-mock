@@ -7,6 +7,8 @@ from pytest_clerk_mock import (
     MockOrganization,
 )
 from pytest_clerk_mock.models.errors import ClerkErrorCode
+from tests.models.metadata import MetadataMergeCase
+from tests.test_cases import METADATA_MERGE_CASES
 
 CREATED_AT_MS = 1773273600000
 
@@ -245,6 +247,22 @@ class TestOrganizationUpdate:
         }
 
         assert memberships[member.id].updated_at > memberships[admin.id].updated_at
+
+    @pytest.mark.parametrize("field", ["public_metadata", "private_metadata"])
+    @pytest.mark.parametrize("case", METADATA_MERGE_CASES, ids=lambda case: case.name)
+    def test_merge_metadata_deep_merges(
+        self, mock_clerk: MockClerkClient, clerk: Clerk, field: str, case: MetadataMergeCase
+    ) -> None:
+        """Test that merging metadata deep-merges it and deletes keys set to null."""
+
+        organization = clerk.organizations.create(
+            request=models.CreateOrganizationRequestBody(name="Acme", **{field: case.stored})
+        )
+
+        updated = clerk.organizations.merge_metadata(organization_id=organization.id, **{field: case.update})
+
+        assert getattr(updated, field) == case.expected
+        assert getattr(clerk.organizations.get(organization_id=organization.id), field) == case.expected
 
 
 class TestOrganizationDelete:

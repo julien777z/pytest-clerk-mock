@@ -27,6 +27,7 @@ from pytest_clerk_mock.utils import (
     create_clerk_not_found_error,
     generate_clerk_id,
     get_request_value,
+    merge_clerk_metadata,
     resolve_optional_nullable,
     resolve_rfc3339_epoch_ms,
 )
@@ -1032,18 +1033,13 @@ class MockUsersClient:
         """Merge metadata into a user."""
 
         user = self.get_user_or_error(user_id)
-        update_data: dict[str, Any] = {}
 
-        if public_metadata is not None:
-            update_data["public_metadata"] = {**user.public_metadata, **public_metadata}
-
-        if private_metadata is not None:
-            update_data["private_metadata"] = {**user.private_metadata, **private_metadata}
-
-        if unsafe_metadata is not None:
-            update_data["unsafe_metadata"] = {**user.unsafe_metadata, **unsafe_metadata}
-
-        return self._update_user(user_id, **update_data)
+        return self._update_user(
+            user_id,
+            public_metadata=merge_clerk_metadata(user.public_metadata, public_metadata or {}),
+            private_metadata=merge_clerk_metadata(user.private_metadata, private_metadata or {}),
+            unsafe_metadata=merge_clerk_metadata(user.unsafe_metadata, unsafe_metadata or {}),
+        )
 
     def verify_password(
         self,

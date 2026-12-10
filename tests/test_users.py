@@ -22,6 +22,8 @@ from clerk_backend_api.types import UNSET, OptionalNullable
 from pytest_clerk_mock.client import MockClerkClient
 from pytest_clerk_mock.models.errors import ClerkErrorCode
 from tests.fixtures.sdk import SDK_DEPRECATION_MESSAGE
+from tests.models.metadata import MetadataMergeCase
+from tests.test_cases import METADATA_MERGE_CASES
 
 SIGNED_UP_DAYS_AGO = timedelta(days=3)
 INVALID_LEGAL_ACCEPTED_AT_VALUES = (
@@ -480,20 +482,19 @@ class TestUserUpdate:
         assert updated.last_name == "Smith"
         assert updated.username == "janesmith"
 
-    def test_update_metadata(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
-        """Metadata can be updated."""
+    @pytest.mark.parametrize("field", ["public_metadata", "private_metadata", "unsafe_metadata"])
+    @pytest.mark.parametrize("case", METADATA_MERGE_CASES, ids=lambda case: case.name)
+    def test_update_metadata_deep_merges(
+        self, mock_clerk: MockClerkClient, clerk: Clerk, field: str, case: MetadataMergeCase
+    ) -> None:
+        """Updating metadata deep-merges it and deletes keys set to null."""
 
-        user = clerk.users.create(
-            email_address=["test@example.com"],
-            public_metadata={"role": "user"},
-        )
+        user = clerk.users.create(email_address=["test@example.com"], **{field: case.stored})
 
-        updated = clerk.users.update_metadata(
-            user_id=user.id,
-            public_metadata={"role": "admin"},
-        )
+        updated = clerk.users.update_metadata(user_id=user.id, **{field: case.update})
 
-        assert updated.public_metadata == {"role": "admin"}
+        assert getattr(updated, field) == case.expected
+        assert getattr(clerk.users.get(user_id=user.id), field) == case.expected
 
     @pytest.mark.parametrize(
         ("initial", "legal_accepted_at", "expected"),

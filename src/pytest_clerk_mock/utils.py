@@ -1,5 +1,6 @@
 import re
 import secrets
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from typing import Any, Final, TypeVar
@@ -196,6 +197,24 @@ def resolve_rfc3339_epoch_ms(value: OptionalNullable[str], *, field: str) -> int
         raise create_invalid_timestamp_error(field=field, timestamp=timestamp) from error
 
     return (parsed - UNIX_EPOCH) // timedelta(milliseconds=1)
+
+
+def merge_clerk_metadata(stored: Mapping[str, object], update: Mapping[str, object]) -> dict[str, object]:
+    """Deep-merge a metadata update into stored metadata, deleting each key the update sets to null."""
+
+    merged = dict(stored)
+
+    for key, value in update.items():
+        match value:
+            case None:
+                merged.pop(key, None)
+            case Mapping():
+                current = merged.get(key)
+                merged[key] = merge_clerk_metadata(current if isinstance(current, Mapping) else {}, value)
+            case _:
+                merged[key] = value
+
+    return merged
 
 
 def get_request_value(request: object, key: str, default: Any = None) -> Any:
