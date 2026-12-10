@@ -43,6 +43,7 @@ SERVICE_CONTRACTS: Final[tuple[tuple[type[object], type[object], frozenset[str]]
                 "email_holder",
                 "get_unlocked_user_or_error",
                 "get_user_or_error",
+                "matching_users",
                 "reset",
                 "set_email_addresses",
             }

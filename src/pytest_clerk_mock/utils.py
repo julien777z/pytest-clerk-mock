@@ -23,6 +23,8 @@ SIGN_IN_TICKET_URL: Final[str] = "https://accounts.example.test/sign-in?__clerk_
 NOT_FOUND_RESPONSE_TEMPLATE: Final[str] = "{resource} not found."
 NOT_FOUND_MESSAGE_TEMPLATE: Final[str] = "{resource} not found: {identifier}"
 UNIX_EPOCH: Final[datetime] = datetime(1970, 1, 1, tzinfo=UTC)
+DESCENDING_PREFIX: Final[str] = "-"
+ASCENDING_PREFIX: Final[str] = "+"
 
 RequestValueT = TypeVar("RequestValueT")
 

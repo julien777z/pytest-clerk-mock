@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from enum import StrEnum
 from http import HTTPStatus
 from typing import Any, Final, Iterable, List, Mapping
 
@@ -19,6 +20,8 @@ from pytest_clerk_mock.services.organization_memberships import MockOrganization
 from pytest_clerk_mock.services.organizations import MockOrganizationsClient
 from pytest_clerk_mock.services.sessions import MockSessionsClient
 from pytest_clerk_mock.utils import (
+    ASCENDING_PREFIX,
+    DESCENDING_PREFIX,
     build_commerce_credit_balance_response,
     build_commerce_credit_ledger_response,
     build_commerce_subscription,
@@ -45,6 +48,84 @@ BIOMETRIC_CREDENTIAL_APP_IDENTIFIER: Final[str] = "app.clerk.mock"
 DEFAULT_CURRENCY: Final[str] = "usd"
 DEFAULT_GET_USER_LIST_REQUEST: Final[models.GetUserListRequest] = models.GetUserListRequest()
 DEFAULT_GET_USERS_COUNT_REQUEST: Final[models.GetUsersCountRequest] = models.GetUsersCountRequest()
+DEFAULT_USER_ORDER_BY: Final[str] = "-created_at"
+
+
+class UserOrderField(StrEnum):
+    """User fields Clerk's user list orders by."""
+
+    CREATED_AT = "created_at"
+    UPDATED_AT = "updated_at"
+    EMAIL_ADDRESS = "email_address"
+    WEB3_WALLET = "web3wallet"
+    FIRST_NAME = "first_name"
+    LAST_NAME = "last_name"
+    PHONE_NUMBER = "phone_number"
+    USERNAME = "username"
+    LAST_ACTIVE_AT = "last_active_at"
+    LAST_SIGN_IN_AT = "last_sign_in_at"
+
+
+UserListRequest = (
+    models.GetUserListRequest
+    | models.GetUserListRequestTypedDict
+    | models.GetUsersCountRequest
+    | models.GetUsersCountRequestTypedDict
+)
+
+
+def user_order_value(user: MockUser, field: UserOrderField) -> int | str | None:
+    """Return the value a user list ordering compares for one user."""
+
+    match field:
+        case UserOrderField.EMAIL_ADDRESS:
+            return next(
+                (
+                    email.email_address
+                    for email in user.email_addresses
+                    if email.id == user.primary_email_address_id
+                ),
+                None,
+            )
+        case UserOrderField.PHONE_NUMBER:
+            return next(
+                (
+                    phone.phone_number
+                    for phone in user.phone_numbers
+                    if phone.id == user.primary_phone_number_id
+                ),
+                None,
+            )
+        case UserOrderField.WEB3_WALLET:
+            return next(
+                (
+                    wallet.get("web3_wallet")
+                    for wallet in user.web3_wallets
+                    if wallet.get("id") == user.primary_web3_wallet_id
+                ),
+                None,
+            )
+        case _:
+            return getattr(user, field.value)
+
+
+def order_users(users: list[MockUser], order_by: str | None) -> None:
+    """Sort users in place by a Clerk `order_by` value, placing users without a value last ascending."""
+
+    resolved_order_by = order_by or DEFAULT_USER_ORDER_BY
+    field_name = resolved_order_by.removeprefix(DESCENDING_PREFIX).removeprefix(ASCENDING_PREFIX)
+
+    field = next((field for field in UserOrderField if field.value == field_name), None)
+
+    if field is None:
+        return
+
+    values = {user.id: user_order_value(user, field) for user in users}
+
+    users.sort(
+        key=lambda user: (values[user.id] is None, values[user.id]),
+        reverse=resolved_order_by.startswith(DESCENDING_PREFIX),
+    )
 
 
 def create_email_exists_error() -> ClerkErrors:
@@ -409,6 +490,18 @@ class MockUsersClient:
     ) -> List[models.User]:
         """List users with optional filters."""
 
+        users = self.matching_users(request)
+
+        order_users(users, get_request_value(request, "order_by"))
+
+        resolved_offset = get_request_value(request, "offset") or 0
+        resolved_limit = get_request_value(request, "limit") or 10
+
+        return users[resolved_offset : resolved_offset + resolved_limit]
+
+    def matching_users(self, request: UserListRequest) -> List[MockUser]:
+        """Return the stored users a user list or count request's filters match."""
+
         users = list(self._users.values())
 
         email_address = get_request_value(request, "email_address")
@@ -429,9 +522,6 @@ class MockUsersClient:
         last_active_at_since = get_request_value(request, "last_active_at_since")
         created_at_before = get_request_value(request, "created_at_before")
         created_at_after = get_request_value(request, "created_at_after")
-        limit = get_request_value(request, "limit")
-        offset = get_request_value(request, "offset")
-        order_by = get_request_value(request, "order_by")
 
         if email_address:
             email_set = {email.lower() for email in email_address}
@@ -551,19 +641,7 @@ class MockUsersClient:
         if created_at_after is not None:
             users = [user for user in users if user.created_at > created_at_after]
 
-        resolved_order_by = order_by or "-created_at"
-        reverse = resolved_order_by.startswith("-")
-        sort_key = resolved_order_by.lstrip("-+")
-
-        if sort_key == "created_at":
-            users.sort(key=lambda user: user.created_at, reverse=reverse)
-        elif sort_key == "updated_at":
-            users.sort(key=lambda user: user.updated_at, reverse=reverse)
-
-        resolved_offset = offset or 0
-        resolved_limit = limit or 10
-
-        return users[resolved_offset : resolved_offset + resolved_limit]
+        return users
 
     def update(
         self,
@@ -753,33 +831,9 @@ class MockUsersClient:
     ) -> models.TotalCount:
         """Count users matching the filters."""
 
-        users = self.list(
-            request=models.GetUserListRequest(
-                email_address=get_request_value(request, "email_address"),
-                phone_number=get_request_value(request, "phone_number"),
-                external_id=get_request_value(request, "external_id"),
-                username=get_request_value(request, "username"),
-                web3_wallet=get_request_value(request, "web3_wallet"),
-                user_id=get_request_value(request, "user_id"),
-                organization_id=get_request_value(request, "organization_id"),
-                query=get_request_value(request, "query"),
-                email_address_query=get_request_value(request, "email_address_query"),
-                phone_number_query=get_request_value(request, "phone_number_query"),
-                username_query=get_request_value(request, "username_query"),
-                name_query=get_request_value(request, "name_query"),
-                banned=get_request_value(request, "banned"),
-                last_active_at_before=get_request_value(request, "last_active_at_before"),
-                last_active_at_after=get_request_value(request, "last_active_at_after"),
-                last_active_at_since=get_request_value(request, "last_active_at_since"),
-                created_at_before=get_request_value(request, "created_at_before"),
-                created_at_after=get_request_value(request, "created_at_after"),
-                limit=999999,
-            ),
-        )
-
         return models.TotalCount(
             object=models.TotalCountObject.TOTAL_COUNT,
-            total_count=len(users),
+            total_count=len(self.matching_users(request)),
         )
 
     def get_organization_memberships(

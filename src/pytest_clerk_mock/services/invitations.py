@@ -8,6 +8,8 @@ from clerk_backend_api import models
 from clerk_backend_api.types import UNSET
 
 from pytest_clerk_mock.utils import (
+    ASCENDING_PREFIX,
+    DESCENDING_PREFIX,
     SIGN_IN_TICKET_URL,
     clerk_milliseconds,
     create_clerk_not_found_error,
@@ -17,7 +19,6 @@ from pytest_clerk_mock.utils import (
 )
 
 DEFAULT_INVITATION_LIFETIME: Final[timedelta] = timedelta(days=30)
-DESCENDING_PREFIX: Final[str] = "-"
 
 
 class MockInvitationsClient:
@@ -111,7 +112,10 @@ class MockInvitationsClient:
         """List invitations matching a status and an email address search."""
 
         email_addresses = None if email_address is None else {address.lower() for address in email_address}
-        sort_field = (order_by or "-created_at").removeprefix(DESCENDING_PREFIX).removeprefix("+")
+        sort_field = (
+            (order_by or "-created_at").removeprefix(DESCENDING_PREFIX).removeprefix(ASCENDING_PREFIX)
+        )
+
         matching = sorted(
             (
                 invitation

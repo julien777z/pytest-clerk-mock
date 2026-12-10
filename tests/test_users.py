@@ -445,6 +445,38 @@ class TestUserList:
 
         assert len(users) == 2
 
+    @pytest.mark.usefixtures("users_for_ordering")
+    @pytest.mark.parametrize("prefix", ["", "+", "-"])
+    @pytest.mark.parametrize(
+        ("field", "ascending"),
+        [
+            ("created_at", ["user_a", "user_b", "user_c", "user_d"]),
+            ("first_name", ["user_b", "user_c", "user_a", "user_d"]),
+            ("last_name", ["user_a", "user_c", "user_b", "user_d"]),
+            ("username", ["user_c", "user_a", "user_b", "user_d"]),
+            ("email_address", ["user_c", "user_b", "user_a", "user_d"]),
+            ("phone_number", ["user_b", "user_a", "user_c", "user_d"]),
+        ],
+    )
+    def test_list_orders_by_field(
+        self, mock_clerk: MockClerkClient, clerk: Clerk, prefix: str, field: str, ascending: list[str]
+    ) -> None:
+        """Ordering is ascending without a prefix or with `+`, descending with `-`, nulls last ascending."""
+
+        users = clerk.users.list(request=GetUserListRequest(order_by=f"{prefix}{field}"))
+
+        expected = list(reversed(ascending)) if prefix == "-" else ascending
+
+        assert [user.id for user in users] == expected
+
+    @pytest.mark.usefixtures("users_for_ordering")
+    def test_list_orders_newest_first_by_default(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """Without order_by, users list newest first."""
+
+        users = clerk.users.list()
+
+        assert [user.id for user in users] == ["user_d", "user_c", "user_b", "user_a"]
+
 
 class TestUserUpdate:
     """Tests for updating users."""
@@ -683,6 +715,42 @@ class TestUserCount:
         count = clerk.users.count(request=GetUsersCountRequest(external_id=["ext_1"]))
 
         assert count.total_count == 2
+
+    @pytest.mark.usefixtures("users_for_ordering")
+    @pytest.mark.parametrize(
+        "filters",
+        [
+            {},
+            {"email_address": ["a@example.test", "c@example.test"]},
+            {"phone_number": ["+15550000001"]},
+            {"username": ["alpha", "bravo"]},
+            {"user_id": ["user_a", "user_d"]},
+            {"query": "ba"},
+            {"name_query": "al"},
+            {"email_address_query": "example"},
+            {"created_at_after": 1609459200000},
+        ],
+    )
+    def test_count_matches_list_filters(
+        self, mock_clerk: MockClerkClient, clerk: Clerk, filters: dict[str, object]
+    ) -> None:
+        """Count applies the same filters as the user list."""
+
+        listed = clerk.users.list(request=GetUserListRequest(limit=500, **filters))
+
+        count = clerk.users.count(request=GetUsersCountRequest(**filters))
+
+        assert count.total_count == len(listed)
+
+    def test_count_exceeds_list_page_size(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """Count totals every matching user, beyond the list's default page size."""
+
+        for i in range(12):
+            clerk.users.create(email_address=[f"user{i}@example.com"])
+
+        count = clerk.users.count()
+
+        assert count.total_count == 12
 
 
 class TestFixtureIsolation:
