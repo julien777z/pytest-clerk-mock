@@ -1,3 +1,6 @@
+from datetime import UTC, datetime
+from types import SimpleNamespace
+
 import pytest
 from clerk_backend_api import Clerk, models
 from clerk_backend_api.models import Action, ClerkErrors
@@ -7,10 +10,13 @@ from pytest_clerk_mock import (
     MockOrganization,
 )
 from pytest_clerk_mock.models.errors import ClerkErrorCode
+from pytest_clerk_mock.services import organizations as organizations_service
+from pytest_clerk_mock.utils import clerk_milliseconds
 from tests.models.metadata import MetadataMergeCase
 from tests.test_cases import METADATA_MERGE_CASES
 
 CREATED_AT_MS = 1773273600000
+REASSIGNED_AT = datetime(2100, 1, 1, tzinfo=UTC)
 
 
 def _assert_resource_not_found(exc: ClerkErrors, *, organization_id: str) -> None:
@@ -215,7 +221,9 @@ class TestOrganizationUpdate:
             clerk.organizations.get(organization_id=organization.id).self_serve_directory_sync_enabled is True
         )
 
-    def test_role_set_change_reassigns_mapped_roles(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+    def test_role_set_change_reassigns_mapped_roles(
+        self, mock_clerk: MockClerkClient, clerk: Clerk, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Test that a new role set moves members holding a mapped role to its destination role."""
 
         organization = clerk.organizations.create(request=models.CreateOrganizationRequestBody(name="Acme"))
@@ -229,6 +237,8 @@ class TestOrganizationUpdate:
         clerk.organization_memberships.create(
             organization_id=organization.id, user_id=admin.id, role="org:admin"
         )
+
+        monkeypatch.setattr(organizations_service, "datetime", SimpleNamespace(now=lambda: REASSIGNED_AT))
 
         clerk.organizations.update(
             organization_id=organization.id,
@@ -246,7 +256,8 @@ class TestOrganizationUpdate:
             admin.id: "org:admin",
         }
 
-        assert memberships[member.id].updated_at > memberships[admin.id].updated_at
+        assert memberships[member.id].updated_at == clerk_milliseconds(REASSIGNED_AT)
+        assert memberships[admin.id].updated_at == memberships[admin.id].created_at
 
     @pytest.mark.parametrize("field", ["public_metadata", "private_metadata"])
     @pytest.mark.parametrize("case", METADATA_MERGE_CASES, ids=lambda case: case.name)
