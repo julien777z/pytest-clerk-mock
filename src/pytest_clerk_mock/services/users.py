@@ -89,7 +89,7 @@ def user_order_value(user: MockUser, field: UserOrderField) -> int | str | None:
 
 
 def order_users(users: list[MockUser], order_by: str | None) -> None:
-    """Sort users in place by a Clerk `order_by` value, placing users without a value last ascending."""
+    """Sort users in place by a Clerk `order_by` value."""
 
     resolved_order_by = order_by or DEFAULT_USER_ORDER_BY
     field_name = resolved_order_by.removeprefix(DESCENDING_PREFIX).removeprefix(ASCENDING_PREFIX)

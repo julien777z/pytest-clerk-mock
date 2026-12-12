@@ -202,7 +202,7 @@ def resolve_rfc3339_epoch_ms(value: OptionalNullable[str], *, field: str) -> int
 
 
 def merge_clerk_metadata(stored: Mapping[str, object], update: Mapping[str, object]) -> dict[str, object]:
-    """Deep-merge a metadata update into stored metadata, deleting each key the update sets to null."""
+    """Deep-merge a Clerk metadata update into stored metadata."""
 
     merged = dict(stored)
 

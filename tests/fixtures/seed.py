@@ -56,7 +56,7 @@ def clerk_seed(mock_clerk: MockClerkClient) -> ClerkSeed:
 
 @pytest.fixture
 def users_for_ordering(mock_clerk: MockClerkClient) -> None:
-    """Store users whose orderable fields each sort them differently, the last holding no optional values."""
+    """Store users whose orderable fields each sort them differently."""
 
     mock_clerk.users.add(
         "user_a",
