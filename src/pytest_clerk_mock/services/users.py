@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import datetime
-from enum import StrEnum
 from http import HTTPStatus
 from typing import Any, Final, Iterable, List, Mapping
 
@@ -15,6 +14,7 @@ from pytest_clerk_mock.models.user import (
     MockEmailAddress,
     MockPhoneNumber,
     MockUser,
+    UserOrderField,
 )
 from pytest_clerk_mock.services.organization_memberships import MockOrganizationMembershipsClient
 from pytest_clerk_mock.services.organizations import MockOrganizationsClient
@@ -49,21 +49,6 @@ DEFAULT_CURRENCY: Final[str] = "usd"
 DEFAULT_GET_USER_LIST_REQUEST: Final[models.GetUserListRequest] = models.GetUserListRequest()
 DEFAULT_GET_USERS_COUNT_REQUEST: Final[models.GetUsersCountRequest] = models.GetUsersCountRequest()
 DEFAULT_USER_ORDER_BY: Final[str] = "-created_at"
-
-
-class UserOrderField(StrEnum):
-    """User fields Clerk's user list orders by."""
-
-    CREATED_AT = "created_at"
-    UPDATED_AT = "updated_at"
-    EMAIL_ADDRESS = "email_address"
-    WEB3_WALLET = "web3wallet"
-    FIRST_NAME = "first_name"
-    LAST_NAME = "last_name"
-    PHONE_NUMBER = "phone_number"
-    USERNAME = "username"
-    LAST_ACTIVE_AT = "last_active_at"
-    LAST_SIGN_IN_AT = "last_sign_in_at"
 
 
 UserListRequest = (

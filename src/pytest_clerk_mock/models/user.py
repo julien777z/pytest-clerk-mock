@@ -1,10 +1,26 @@
 from datetime import datetime
+from enum import StrEnum
 from typing import Self
 
 from clerk_backend_api import models
 from pydantic import BaseModel, ConfigDict, Field
 
 from pytest_clerk_mock.utils import clerk_milliseconds
+
+
+class UserOrderField(StrEnum):
+    """User fields Clerk's user list orders by."""
+
+    CREATED_AT = "created_at"
+    UPDATED_AT = "updated_at"
+    EMAIL_ADDRESS = "email_address"
+    WEB3_WALLET = "web3wallet"
+    FIRST_NAME = "first_name"
+    LAST_NAME = "last_name"
+    PHONE_NUMBER = "phone_number"
+    USERNAME = "username"
+    LAST_ACTIVE_AT = "last_active_at"
+    LAST_SIGN_IN_AT = "last_sign_in_at"
 
 
 class MockVerification(BaseModel):
