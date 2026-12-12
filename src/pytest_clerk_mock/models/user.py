@@ -144,7 +144,7 @@ class MockUser(BaseModel):
 
     @property
     def primary_email_address(self) -> str | None:
-        """Return the address of the user's primary email address, if it has one."""
+        """Return the address of the user's primary email address."""
 
         return next(
             (
@@ -157,7 +157,7 @@ class MockUser(BaseModel):
 
     @property
     def primary_phone_number(self) -> str | None:
-        """Return the number of the user's primary phone number, if it has one."""
+        """Return the number of the user's primary phone number."""
 
         return next(
             (phone.phone_number for phone in self.phone_numbers if phone.id == self.primary_phone_number_id),
@@ -166,7 +166,7 @@ class MockUser(BaseModel):
 
     @property
     def primary_web3_wallet(self) -> str | None:
-        """Return the address of the user's primary Web3 wallet, if it has one."""
+        """Return the address of the user's primary Web3 wallet."""
 
         return next(
             (

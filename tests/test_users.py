@@ -461,7 +461,7 @@ class TestUserList:
     def test_list_orders_by_field(
         self, mock_clerk: MockClerkClient, clerk: Clerk, prefix: str, field: str, ascending: list[str]
     ) -> None:
-        """Ordering is ascending without a prefix or with `+`, descending with `-`, nulls last ascending."""
+        """Users list in the order a field and direction give."""
 
         users = clerk.users.list(request=GetUserListRequest(order_by=f"{prefix}{field}"))
 

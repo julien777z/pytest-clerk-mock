@@ -10,7 +10,7 @@ from pytest_clerk_mock import (
     MockOrganization,
 )
 from pytest_clerk_mock.models.errors import ClerkErrorCode
-from pytest_clerk_mock.services import organizations as organizations_service
+from pytest_clerk_mock.services import organizations
 from pytest_clerk_mock.utils import clerk_milliseconds
 from tests.models.metadata import MetadataMergeCase
 from tests.test_cases import METADATA_MERGE_CASES
@@ -238,7 +238,7 @@ class TestOrganizationUpdate:
             organization_id=organization.id, user_id=admin.id, role="org:admin"
         )
 
-        monkeypatch.setattr(organizations_service, "datetime", SimpleNamespace(now=lambda: REASSIGNED_AT))
+        monkeypatch.setattr(organizations, "datetime", SimpleNamespace(now=lambda: REASSIGNED_AT))
 
         clerk.organizations.update(
             organization_id=organization.id,
