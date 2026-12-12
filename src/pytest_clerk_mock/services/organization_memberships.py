@@ -11,7 +11,12 @@ from pytest_clerk_mock.models.organization import (
     MockOrganizationMembershipsResponse,
 )
 from pytest_clerk_mock.services.organizations import MockOrganizationsClient
-from pytest_clerk_mock.utils import clerk_milliseconds, create_clerk_not_found_error, generate_clerk_id
+from pytest_clerk_mock.utils import (
+    clerk_milliseconds,
+    create_clerk_not_found_error,
+    generate_clerk_id,
+    merge_clerk_metadata,
+)
 
 if TYPE_CHECKING:
     from pytest_clerk_mock.services.users import MockUsersClient
@@ -423,11 +428,12 @@ class MockOrganizationMembershipsClient:
         membership = self.get_stored_or_error(organization_id, user_id)
         updated = membership.model_copy(
             update={
-                "public_metadata": {**(membership.public_metadata or {}), **(public_metadata or {})},
-                "private_metadata": {
-                    **(membership.private_metadata or {}),
-                    **(private_metadata or {}),
-                },
+                "public_metadata": merge_clerk_metadata(
+                    membership.public_metadata or {}, public_metadata or {}
+                ),
+                "private_metadata": merge_clerk_metadata(
+                    membership.private_metadata or {}, private_metadata or {}
+                ),
             }
         )
 

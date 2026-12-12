@@ -6,6 +6,8 @@ from clerk_backend_api.models import ClerkErrors
 
 from pytest_clerk_mock import MockClerkClient
 from pytest_clerk_mock.models.errors import ClerkErrorCode
+from tests.models.metadata import MetadataMergeCase
+from tests.test_cases import METADATA_MERGE_CASES
 
 
 class TestOrganizationMembershipsCreate:
@@ -115,6 +117,33 @@ class TestOrganizationMembershipsCreate:
         assert membership.id.startswith("orgmem_")
         assert membership.organization.id == "org_async"
         assert membership.public_user_data.user_id == "user_async"
+
+
+class TestOrganizationMembershipsUpdateMetadata:
+    """Tests for merging organization membership metadata."""
+
+    @pytest.mark.parametrize("field", ["public_metadata", "private_metadata"])
+    @pytest.mark.parametrize("case", METADATA_MERGE_CASES, ids=lambda case: case.name)
+    def test_update_metadata_deep_merges(
+        self, mock_clerk: MockClerkClient, clerk: Clerk, field: str, case: MetadataMergeCase
+    ) -> None:
+        """Updating membership metadata deep-merges it and deletes keys set to null."""
+
+        mock_clerk.organizations.add("org_123")
+        mock_clerk.users.add("user_456")
+
+        clerk.organization_memberships.create(
+            organization_id="org_123", user_id="user_456", role="org:member", **{field: case.stored}
+        )
+
+        updated = clerk.organization_memberships.update_metadata(
+            organization_id="org_123", user_id="user_456", **{field: case.update}
+        )
+
+        stored = clerk.organization_memberships.list(organization_id="org_123").data[0]
+
+        assert getattr(updated, field) == case.expected
+        assert getattr(stored, field) == case.expected
 
 
 class TestOrganizationMembershipsDelete:

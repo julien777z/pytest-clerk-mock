@@ -22,6 +22,8 @@ from clerk_backend_api.types import UNSET, OptionalNullable
 from pytest_clerk_mock.client import MockClerkClient
 from pytest_clerk_mock.models.errors import ClerkErrorCode
 from tests.fixtures.sdk import SDK_DEPRECATION_MESSAGE
+from tests.models.metadata import MetadataMergeCase
+from tests.test_cases import METADATA_MERGE_CASES
 
 SIGNED_UP_DAYS_AGO = timedelta(days=3)
 INVALID_LEGAL_ACCEPTED_AT_VALUES = (
@@ -443,6 +445,38 @@ class TestUserList:
 
         assert len(users) == 2
 
+    @pytest.mark.usefixtures("users_for_ordering")
+    @pytest.mark.parametrize("prefix", ["", "+", "-"])
+    @pytest.mark.parametrize(
+        ("field", "ascending"),
+        [
+            ("created_at", ["user_a", "user_b", "user_c", "user_d"]),
+            ("first_name", ["user_b", "user_c", "user_a", "user_d"]),
+            ("last_name", ["user_a", "user_c", "user_b", "user_d"]),
+            ("username", ["user_c", "user_a", "user_b", "user_d"]),
+            ("email_address", ["user_c", "user_b", "user_a", "user_d"]),
+            ("phone_number", ["user_b", "user_a", "user_c", "user_d"]),
+        ],
+    )
+    def test_list_orders_by_field(
+        self, mock_clerk: MockClerkClient, clerk: Clerk, prefix: str, field: str, ascending: list[str]
+    ) -> None:
+        """Users list in the order a field and direction give."""
+
+        users = clerk.users.list(request=GetUserListRequest(order_by=f"{prefix}{field}"))
+
+        expected = list(reversed(ascending)) if prefix == "-" else ascending
+
+        assert [user.id for user in users] == expected
+
+    @pytest.mark.usefixtures("users_for_ordering")
+    def test_list_orders_newest_first_by_default(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """Without order_by, users list newest first."""
+
+        users = clerk.users.list()
+
+        assert [user.id for user in users] == ["user_d", "user_c", "user_b", "user_a"]
+
 
 class TestUserUpdate:
     """Tests for updating users."""
@@ -480,20 +514,19 @@ class TestUserUpdate:
         assert updated.last_name == "Smith"
         assert updated.username == "janesmith"
 
-    def test_update_metadata(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
-        """Metadata can be updated."""
+    @pytest.mark.parametrize("field", ["public_metadata", "private_metadata", "unsafe_metadata"])
+    @pytest.mark.parametrize("case", METADATA_MERGE_CASES, ids=lambda case: case.name)
+    def test_update_metadata_deep_merges(
+        self, mock_clerk: MockClerkClient, clerk: Clerk, field: str, case: MetadataMergeCase
+    ) -> None:
+        """Updating metadata deep-merges it and deletes keys set to null."""
 
-        user = clerk.users.create(
-            email_address=["test@example.com"],
-            public_metadata={"role": "user"},
-        )
+        user = clerk.users.create(email_address=["test@example.com"], **{field: case.stored})
 
-        updated = clerk.users.update_metadata(
-            user_id=user.id,
-            public_metadata={"role": "admin"},
-        )
+        updated = clerk.users.update_metadata(user_id=user.id, **{field: case.update})
 
-        assert updated.public_metadata == {"role": "admin"}
+        assert getattr(updated, field) == case.expected
+        assert getattr(clerk.users.get(user_id=user.id), field) == case.expected
 
     @pytest.mark.parametrize(
         ("initial", "legal_accepted_at", "expected"),
@@ -682,6 +715,42 @@ class TestUserCount:
         count = clerk.users.count(request=GetUsersCountRequest(external_id=["ext_1"]))
 
         assert count.total_count == 2
+
+    @pytest.mark.usefixtures("users_for_ordering")
+    @pytest.mark.parametrize(
+        "filters",
+        [
+            {},
+            {"email_address": ["a@example.test", "c@example.test"]},
+            {"phone_number": ["+15550000001"]},
+            {"username": ["alpha", "bravo"]},
+            {"user_id": ["user_a", "user_d"]},
+            {"query": "ba"},
+            {"name_query": "al"},
+            {"email_address_query": "example"},
+            {"created_at_after": 1609459200000},
+        ],
+    )
+    def test_count_matches_list_filters(
+        self, mock_clerk: MockClerkClient, clerk: Clerk, filters: dict[str, object]
+    ) -> None:
+        """Count applies the same filters as the user list."""
+
+        listed = clerk.users.list(request=GetUserListRequest(limit=500, **filters))
+
+        count = clerk.users.count(request=GetUsersCountRequest(**filters))
+
+        assert count.total_count == len(listed)
+
+    def test_count_exceeds_list_page_size(self, mock_clerk: MockClerkClient, clerk: Clerk) -> None:
+        """Count totals every matching user, beyond the list's default page size."""
+
+        for i in range(12):
+            clerk.users.create(email_address=[f"user{i}@example.com"])
+
+        count = clerk.users.count()
+
+        assert count.total_count == 12
 
 
 class TestFixtureIsolation:

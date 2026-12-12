@@ -52,3 +52,40 @@ def clerk_seed(mock_clerk: MockClerkClient) -> ClerkSeed:
         sign_in_token_id=sign_in_token.id,
         invitation_id=invitation.id,
     )
+
+
+@pytest.fixture
+def users_for_ordering(mock_clerk: MockClerkClient) -> None:
+    """Store users whose orderable fields each sort them differently."""
+
+    mock_clerk.users.add(
+        "user_a",
+        created_at="2020-01-01T00:00:00Z",
+        first_name="Carol",
+        last_name="Adams",
+        username="bravo",
+        email_address=["c@example.test"],
+        phone_number=["+15550000002"],
+    )
+
+    mock_clerk.users.add(
+        "user_b",
+        created_at="2021-01-01T00:00:00Z",
+        first_name="Alice",
+        last_name="Clark",
+        username="charlie",
+        email_address=["b@example.test"],
+        phone_number=["+15550000001"],
+    )
+
+    mock_clerk.users.add(
+        "user_c",
+        created_at="2022-01-01T00:00:00Z",
+        first_name="Bob",
+        last_name="Baker",
+        username="alpha",
+        email_address=["a@example.test"],
+        phone_number=["+15550000003"],
+    )
+
+    mock_clerk.users.add("user_d", created_at="2023-01-01T00:00:00Z")

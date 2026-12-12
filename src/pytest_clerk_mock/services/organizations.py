@@ -20,6 +20,7 @@ from pytest_clerk_mock.utils import (
     create_clerk_not_found_error,
     generate_clerk_id,
     get_request_value,
+    merge_clerk_metadata,
     resolve_optional_nullable,
     resolve_rfc3339_epoch_ms,
 )
@@ -381,10 +382,13 @@ class MockOrganizationsClient:
         organization = self.get_or_error(organization_id)
         updated_organization = organization.model_copy(
             update={
-                "public_metadata": {**organization.public_metadata, **(public_metadata or {})},
-                "private_metadata": {**organization.private_metadata, **(private_metadata or {})},
+                "public_metadata": merge_clerk_metadata(organization.public_metadata, public_metadata or {}),
+                "private_metadata": merge_clerk_metadata(
+                    organization.private_metadata, private_metadata or {}
+                ),
             }
         )
+
         self._organizations[organization_id] = updated_organization
 
         return updated_organization

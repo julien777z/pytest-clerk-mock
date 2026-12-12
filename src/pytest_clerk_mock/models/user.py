@@ -1,10 +1,26 @@
 from datetime import datetime
+from enum import StrEnum
 from typing import Self
 
 from clerk_backend_api import models
 from pydantic import BaseModel, ConfigDict, Field
 
 from pytest_clerk_mock.utils import clerk_milliseconds
+
+
+class UserOrderField(StrEnum):
+    """User fields Clerk's user list orders by."""
+
+    CREATED_AT = "created_at"
+    UPDATED_AT = "updated_at"
+    EMAIL_ADDRESS = "email_address"
+    WEB3_WALLET = "web3wallet"
+    FIRST_NAME = "first_name"
+    LAST_NAME = "last_name"
+    PHONE_NUMBER = "phone_number"
+    USERNAME = "username"
+    LAST_ACTIVE_AT = "last_active_at"
+    LAST_SIGN_IN_AT = "last_sign_in_at"
 
 
 class MockVerification(BaseModel):
@@ -126,6 +142,41 @@ class MockUser(BaseModel):
     directories: list[models.SCIMUserMetadata] = Field(default_factory=list)
     directory: models.UserDirectory | None = None
 
+    @property
+    def primary_email_address(self) -> str | None:
+        """Return the address of the user's primary email address."""
+
+        return next(
+            (
+                email.email_address
+                for email in self.email_addresses
+                if email.id == self.primary_email_address_id
+            ),
+            None,
+        )
+
+    @property
+    def primary_phone_number(self) -> str | None:
+        """Return the number of the user's primary phone number."""
+
+        return next(
+            (phone.phone_number for phone in self.phone_numbers if phone.id == self.primary_phone_number_id),
+            None,
+        )
+
+    @property
+    def primary_web3_wallet(self) -> str | None:
+        """Return the address of the user's primary Web3 wallet."""
+
+        return next(
+            (
+                wallet.get("web3_wallet")
+                for wallet in self.web3_wallets
+                if wallet.get("id") == self.primary_web3_wallet_id
+            ),
+            None,
+        )
+
     def to_public_user_data(self) -> models.OrganizationMembershipPublicUserData:
         """Return the public data Clerk shows for this user as an organization member."""
 
@@ -136,14 +187,7 @@ class MockUser(BaseModel):
             profile_image_url=self.profile_image_url,
             image_url=self.image_url,
             has_image=self.has_image,
-            identifier=next(
-                (
-                    email.email_address
-                    for email in self.email_addresses
-                    if email.id == self.primary_email_address_id
-                ),
-                None,
-            ),
+            identifier=self.primary_email_address,
             username=self.username,
             banned=self.banned,
             deprovisioned=self.deprovisioned,
